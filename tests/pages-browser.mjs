@@ -1,3 +1,4 @@
+import { exportedFiles, saved } from "./storage-browser.mjs";
 import assert from "node:assert/strict";
 
 import { readFile } from "node:fs/promises";
@@ -9,10 +10,7 @@ export async function checkPageEditing(browser, base) {
   page.setDefaultTimeout(6000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  const stored = () =>
-    page.evaluate(
-      () => JSON.parse(localStorage.getItem("forma-studio-project-v1")).files,
-    );
+  const stored = () => exportedFiles(page);
   const canvas = page.frameLocator("#canvas");
   const source = page.getByLabel("Source editor");
   async function replaceSource(text) {
@@ -82,6 +80,7 @@ export async function checkPageEditing(browser, base) {
     await page.getByLabel("Text", { exact: true }).press("Tab");
     assert.equal(await canvas.locator("#button-1").textContent(), "Page two");
     assert.equal((await stored())["index.html"], before["index.html"]);
+    await saved(page);
     await page.reload();
     assert.equal(await canvas.locator("#button-1").textContent(), "Button");
     await page.getByLabel("Active page").selectOption("page-2.html");
@@ -99,6 +98,7 @@ export async function checkPageEditing(browser, base) {
     await replaceSource(broken);
     assert.equal(await canvas.locator("#button-1").textContent(), "Page two");
     assert.match(await page.locator("#status").textContent(), /Duplicate ID/);
+    await saved(page);
     await page.reload();
     await page.getByLabel("Active page").selectOption("page-2.html");
     assert.equal(await canvas.locator("#button-1").textContent(), "Page two");

@@ -1,5 +1,11 @@
 # Changelog
 
+## Local project library
+
+- Added IndexedDB-backed projects, changed-file autosave, project duplication, recoverable Trash and an explicit permanent deletion action.
+- Added persistent version history with 20 recent saves and named snapshots. Restoring a revision preserves subsequent history.
+- Migrated compatible legacy saves without changing the original JSON. Concurrent tabs can keep conflicting drafts as separate projects.
+
 ## Phase 1 foundations
 
 - Fixed a second page reusing a generated object ID and moving the first page's object through a shared CSS rule.

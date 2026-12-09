@@ -45,6 +45,11 @@ export function sourceEditor(parent, onEdit, onSelect) {
   }
   return {
     open,
+    reset() {
+      view?.destroy();
+      view = undefined;
+      file = undefined;
+    },
     highlight(from, to) {
       if (!view) return;
       external = true;

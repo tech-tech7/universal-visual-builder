@@ -24,7 +24,17 @@ Use Node.js 22.12 or newer. Run `npm ci` and `npm run dev`. Run `npm run build` 
 - Convert an object or container into a component. Insert another instance from Components. Edit the definition through Layers or HTML. An instance can override leaf text through the inspector.
 - Inspect static edges in Graph and jump to their source. Edit custom scripts in CodeMirror, with syntax highlighting, completion, search and replace. Format is an explicit source transaction.
 - Add pages from the page inspector and connect them with Link elements. The Files view opens project files. Preview supports navigation between local HTML pages.
-- Project autosave uses this browser's local storage. Export a ZIP to move projects between devices. Undo and redo retain up to 100 in-session project transactions. Each tab detects concurrent saves.
+- Click the project name to open the project library, duplicate the current project or browse its version history. Undo and redo retain up to 100 editing transactions while a project is open.
+
+## Saving and reopening projects
+
+New projects and ZIP imports appear as separate entries in **Project library**. Open a project by name. Moving a project to Trash preserves its files and versions until you confirm permanent deletion. Reloading a tab reopens its project.
+
+**Saved locally** means the browser committed the edit to IndexedDB. **Version history** retains the last 20 saves and any older named snapshots. Enter a snapshot name to keep the current revision. Selecting an older revision restores it as a new save. Source drafts and their recovery checkpoints travel together. A ZIP carries the current project and checkpoints. The history stays in this browser.
+
+On the first upgrade, Forma copies a compatible legacy localStorage project into the library. **Download pre-upgrade save** in the project menu retrieves the original JSON when available. If two tabs edit the same project, the first successful save wins. **Save my copy** keeps the other tab's edits as an independent project.
+
+If autosave fails, the editor retains the current draft in memory. Export a ZIP before closing the tab. For a storage quota error, free space and select **Retry save**. Clearing browser site data also clears its project library.
 
 ## Targets and boundaries
 

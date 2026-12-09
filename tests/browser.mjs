@@ -1,3 +1,10 @@
+import {
+  checkLegacyRecovery,
+  checkQuotaRecovery,
+  checkLibrary,
+  exportedFiles,
+  saved,
+} from "./storage-browser.mjs";
 import { checkPageEditing } from "./pages-browser.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -39,15 +46,14 @@ await new Promise((resolve, reject) => {
   server.listen(0, "127.0.0.1", resolve);
 });
 const base = "http://127.0.0.1:" + server.address().port;
+const executablePath =
+  process.env.CHROMIUM_PATH ||
+  (existsSync("/usr/bin/chromium")
+    ? "/usr/bin/chromium"
+    : chromium.executablePath());
 let browser;
 try {
-  browser = await chromium.launch({
-    executablePath:
-      process.env.CHROMIUM_PATH ||
-      (existsSync("/usr/bin/chromium")
-        ? "/usr/bin/chromium"
-        : chromium.executablePath()),
-  });
+  browser = await chromium.launch({ executablePath });
   const page = await browser.newPage({
     viewport: { width: 1440, height: 1000 },
     acceptDownloads: true,
@@ -80,14 +86,9 @@ try {
   await draw("Text", 210, 100, 140, 44);
   await page.locator("#modes").getByRole("button", { name: "Split" }).click();
   const cm = page.locator(".cm-content");
+  const source = (await exportedFiles(page))["index.html"];
   await cm.click();
   await page.keyboard.press("Control+a");
-  const source = await page.evaluate(
-    () =>
-      JSON.parse(localStorage.getItem("forma-studio-project-v1")).files[
-        "index.html"
-      ],
-  );
   await page.keyboard.insertText(
     source.replace("Your text", "Source edit") + "<!--persist-->",
   );
@@ -146,6 +147,7 @@ try {
   await canvas.locator("#instance-2").waitFor();
   await page.getByLabel("X", { exact: true }).fill("420px");
   await page.getByLabel("X", { exact: true }).press("Tab");
+  await saved(page);
   await page.reload();
   await canvas.locator("#instance-2").waitFor();
   const waitDownload = page.waitForEvent("download");
@@ -159,6 +161,11 @@ try {
     await writeFile(join(exported, path), text);
   await page.locator("#newProject").click();
   await page.getByRole("button", { name: "Create blank project" }).click();
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#canvas").contentDocument.querySelectorAll("[id]")
+        .length === 0,
+  );
   assert.equal(await canvas.locator("[id]").count(), 0);
   await page.locator("#fileInput").setInputFiles({
     name: "test.zip",
@@ -195,8 +202,11 @@ try {
     await writeFile(join(process.env.EXAMPLE_DIR, "counter.zip"), data);
     await writeFile(join(process.env.EXAMPLE_DIR, "two-pages.zip"), pages);
   }
+  await checkLibrary(browser, base);
+  await checkLegacyRecovery(browser, base);
+  await checkQuotaRecovery(chromium, executablePath, base);
   console.log(
-    "PASS · Draw, inspector, bidirectional edit, workflow, graph, preview, components, autosave, import and standalone ZIP execution, page isolation, reviewed rename, atomic undo and draft recovery.",
+    "PASS · Draw, inspector, bidirectional edit, workflow, graph, preview, components, autosave, import and standalone ZIP execution, page isolation, reviewed rename, atomic undo, draft recovery, legacy migration, project library, snapshots, concurrent-tab recovery and quota recovery.",
   );
 } finally {
   await browser?.close();

@@ -1,4 +1,7 @@
 import "./studio.css";
+import { openLibrary, SaveConflict } from "./library.js";
+import { libraryDialogs } from "./library-ui.js";
+import { Autosave } from "./autosave.js";
 import { planRename } from "./refactor.js";
 import { designSources } from "./drafts.js";
 import { breakpointStyle } from "./responsive.js";
@@ -51,19 +54,26 @@ import {
   icon,
 } from "./ui.js";
 
-const storageKey = "forma-studio-project-v1";
-let loadError = "";
-function restore() {
+const legacyKey = "forma-studio-project-v1";
+const tabKey = "forma-studio-active-project";
+const blank = () => createProject("Untitled project", "Website", runtime);
+let library,
+  autosave,
+  dialogs,
+  busy = false,
+  loadError = "";
+function legacyProject() {
+  const raw = localStorage.getItem(legacyKey);
+  if (raw === null) return blank();
   try {
-    const raw = localStorage.getItem(storageKey);
-    if (raw) return validate(JSON.parse(raw));
-  } catch (e) {
+    return validate(JSON.parse(raw));
+  } catch {
     loadError =
-      "Saved project could not be opened. Automatic saving is paused until you create or import a project.";
+      "The old save could not be imported. Its original data is still in browser storage.";
+    return blank();
   }
-  return createProject("Untitled project", "Website", runtime);
 }
-let history = new History(restore()),
+let history = new History(blank()),
   ix,
   design,
   selected = "",
@@ -104,14 +114,95 @@ function notify(text) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (n.hidden = true), 5000);
 }
-function persist() {
+function storageStatus(text, error) {
+  $("saveState").textContent = text;
+  if (!error) return;
+  if (error instanceof SaveConflict) conflictDialog();
+  else
+    notify(
+      error.name === "QuotaExceededError"
+        ? "Browser storage is full. Export a ZIP or free space in the project library, then retry."
+        : error.message,
+    );
+}
+function activate(head, initial = false) {
+  autosave = new Autosave(library, head, storageStatus);
   try {
-    if (loadError) throw Error(loadError);
-    localStorage.setItem(storageKey, JSON.stringify(history.current));
-    $("saveState").textContent = "Saved locally";
+    sessionStorage.setItem(tabKey, head.id);
   } catch {
-    $("saveState").textContent = "Unsaved · export ZIP";
+    /* The library also remembers the last open project. */
   }
+  history = new History(head.project);
+  storageStatus("Saved locally");
+  if (!initial) resetView();
+}
+function resetView() {
+  editor.reset();
+  selected = "";
+  multiple.clear();
+  drag = null;
+  message = "";
+  mode = "Design";
+  file = pagePath = HTML;
+  tool = "Select";
+  tab = "Insert";
+  $("modal").close();
+  updateIndex();
+  render();
+}
+function runLibrary(fn) {
+  return async (...args) => {
+    if (busy) return;
+    busy = true;
+    document.body.inert = true;
+    $("modal").inert = true;
+    try {
+      await fn(...args);
+    } catch (error) {
+      notify(error.message);
+    } finally {
+      $("modal").inert = false;
+      document.body.inert = false;
+      busy = false;
+    }
+  };
+}
+async function openNew(project) {
+  if (autosave) {
+    await autosave.flush();
+    activate(await library.create(project));
+  } else {
+    history.commit(project);
+    resetView();
+  }
+}
+async function saveCopy() {
+  const project = {
+    ...history.current,
+    name: history.current.name + " (copy)",
+  };
+  // On conflict, the local draft is the source for the new independent project.
+  if (!autosave.error) await autosave.flush();
+  activate(await library.create(project));
+}
+function conflictDialog() {
+  modal(
+    "Project changed in another tab",
+    el(
+      "p",
+      "Your edits are still open here. Save a copy to keep them alongside the other tab’s saved project.",
+      "hint",
+    ),
+    btn("Save my copy", runLibrary(saveCopy), "primary"),
+    btn(
+      "Discard my edits and open saved version",
+      runLibrary(async () => {
+        activate(await library.load(autosave.head.id));
+      }),
+      "outline",
+    ),
+    btn("Export my edits", exportProject, "outline"),
+  );
 }
 function commit(next, id = selected, base = history.revision) {
   history.editFiles(base, next, pagePath);
@@ -144,7 +235,7 @@ function refresh(reconcile = true) {
   };
   selected = resolve(selected);
   multiple = new Set([...multiple].map(resolve).filter(Boolean));
-  persist();
+  autosave?.update(history.current);
   render();
 }
 function runAction(fn) {
@@ -248,9 +339,12 @@ function renderCode() {
     async () => {
       const path = file,
         original = files()[path],
-        base = history.revision;
+        owner = history,
+        base = owner.revision;
       try {
         const formatted = await formatFile(path, original);
+        if (history !== owner || busy)
+          throw Error("The active project changed. Retry formatting.");
         history.editSource(base, path, formatted);
         refresh();
       } catch (e) {
@@ -1307,28 +1401,30 @@ function newDialog() {
       type,
       (v) => (type = v),
     ),
-    el(
-      "p",
-      "Create replaces the current local project. Export a ZIP to keep a separate copy.",
-      "hint",
-    ),
     btn(
       "Create blank project",
-      () => {
-        loadError = "";
-        history.commit(createProject(name, type, runtime));
-        selected = "";
-        multiple.clear();
-        mode = "Design";
-        tool = "Select";
-        file = pagePath = HTML;
-        tab = "Insert";
-        $("modal").close();
-        refresh();
-      },
+      runLibrary(() => openNew(createProject(name, type, runtime))),
       "primary",
     ),
   );
+}
+function legacyBackupAction() {
+  try {
+    if (!(legacyKey in localStorage)) return [];
+    return [
+      btn(
+        "Download pre-upgrade save",
+        safe(() => {
+          const raw = localStorage.getItem(legacyKey);
+          if (raw === null) throw Error("The old save is no longer available.");
+          download("forma-legacy-save.json", raw, "application/json");
+        }),
+        "outline",
+      ),
+    ];
+  } catch {
+    return [];
+  }
 }
 function projectMenu() {
   modal(
@@ -1353,6 +1449,30 @@ function projectMenu() {
           ),
         ]
       : []),
+    ...(autosave
+      ? [
+          btn("Project library", dialogs.projects, "outline"),
+          btn("Version history", dialogs.versions, "outline"),
+          btn("Duplicate project", runLibrary(saveCopy), "outline"),
+          ...(autosave.error
+            ? [
+                btn(
+                  autosave.error instanceof SaveConflict
+                    ? "Resolve save conflict"
+                    : "Retry save",
+                  autosave.error instanceof SaveConflict
+                    ? conflictDialog
+                    : runLibrary(async () => {
+                        await autosave.retry();
+                        $("modal").close();
+                      }),
+                  "primary",
+                ),
+              ]
+            : []),
+        ]
+      : []),
+    ...legacyBackupAction(),
     btn("New project", newDialog, "outline"),
     btn("Open ZIP", () => $("fileInput").click(), "outline"),
     btn("Export project", exportProject, "primary"),
@@ -1371,26 +1491,17 @@ async function exportProject() {
     notify(e.message);
   }
 }
-$("fileInput").onchange = async (e) => {
+$("fileInput").onchange = runLibrary(async (e) => {
   try {
     const f = e.target.files[0];
     if (!f) return;
-    const p = await openArchive(await f.arrayBuffer());
-    loadError = "";
-    history.commit(p);
-    selected = "";
-    multiple.clear();
-    file = pagePath = HTML;
-    mode = "Design";
-    $("modal").close();
-    refresh();
+    if (f.size > 8e6) throw Error("Archive exceeds 8 MB.");
+    await openNew(await openArchive(await f.arrayBuffer()));
     notify("Project opened.");
-  } catch (error) {
-    notify(error.message);
   } finally {
     e.target.value = "";
   }
-};
+});
 function preview(path = pagePath) {
   const issues = analyze(files(), path).issues;
   if (issues.length)
@@ -1433,30 +1544,15 @@ window.addEventListener("message", (e) => {
       panel.append(el("p", e.data.formaLog.slice(0, 1000)));
   }
 });
-window.addEventListener("storage", (e) => {
-  if (e.key !== storageKey || !e.newValue) return;
-  loadError = "Another tab saved this project. Choose which version to keep.";
-  const recover = safe(() => {
-    const other = validate(JSON.parse(localStorage.getItem(storageKey)));
-    history.commit(other);
-    loadError = "";
-    $("modal").close();
-    refresh();
-  });
-  modal(
-    "Project changed in another tab",
-    el("p", loadError, "hint"),
-    btn("Open saved version", recover, "outline"),
-    btn(
-      "Keep this version",
-      () => {
-        loadError = "";
-        $("modal").close();
-        refresh();
-      },
-      "primary",
-    ),
-  );
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden" && autosave?.dirty)
+    autosave.flush().catch(() => {});
+});
+window.addEventListener("beforeunload", (e) => {
+  if (autosave?.dirty || (!autosave && history.revision)) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
 });
 function setup() {
   updateIndex();
@@ -1562,4 +1658,40 @@ function setup() {
   render();
   if (loadError) notify(loadError);
 }
-setup();
+async function start() {
+  try {
+    library = await openLibrary();
+    let preferred;
+    try {
+      preferred = sessionStorage.getItem(tabKey);
+    } catch {}
+    activate(
+      await library.resume(preferred, (first) =>
+        first ? legacyProject() : blank(),
+      ),
+      true,
+    );
+    dialogs = libraryDialogs({
+      library,
+      current: () => autosave,
+      run: runLibrary,
+      activate,
+      blank,
+      restore(project) {
+        history.commit(project);
+        refresh();
+      },
+      notify,
+    });
+  } catch (error) {
+    try {
+      history = new History(legacyProject());
+    } catch {}
+    loadError =
+      "Local project storage could not be opened. Export edits as a ZIP. " +
+      error.message;
+    storageStatus("Unsaved · export ZIP");
+  }
+  setup();
+}
+start();
