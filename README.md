@@ -34,7 +34,13 @@ The design view projects supported elements, text and CSS into a script-disabled
 
 The visual model edits uniquely identified elements with explicit source ranges. Unidentified elements render where supported and can be given IDs in HTML. Visual text changes require leaf content. Complex selectors, computed JavaScript, arbitrary event handlers and imported third-party components remain source-editable. Workflow controls understand literal configuration for click, input, change, pointer entry and double-click events, numeric state updates, positive-value conditions, text, color and visibility. Additional logic can be written in JavaScript. The dependency view covers containment, simple ID selectors, component instances, literal ID lookups and supported workflows. Dynamic dependencies require runtime inspection.
 
-ZIP import supports flat text-based projects up to 8 MB compressed and 16 MB expanded. Reference media by URL. Binary assets, nested packages, framework source transforms and arbitrary third-party bundler projects need additional import adapters. Component duplication copies markup and supported ID styles. Review external references and behavior after duplicating or deleting an object.
+### Working with multiple pages
+
+Draw on either page and switch pages in the inspector. Forma assigns stable object keys and chooses new HTML IDs across the project. Local edits such as text changes stay on the active page. When two pages intentionally share an HTML ID, use source for edits to their shared CSS or JavaScript. The inspector identifies the conflicting page. A direct HTML ID edit keeps a tracked object selected if its key stays in place. Review its authored references when renaming in source.
+
+Existing projects open as before. In Project settings, **Assign stable object keys to this page** upgrades identified objects in one undoable edit. The option appears on pages containing untracked objects.
+
+ZIP import supports flat text-based projects up to 8 MB compressed and 16 MB expanded. Reference media by URL. Binary assets, nested packages, framework source transforms and arbitrary third-party bundler projects need additional import adapters. Duplication copies markup and exact-ID style rules, including breakpoint rules. It retargets internal label, ARIA, fragment and component-instance references within the copy. Review external references and behavior after duplicating or deleting an object.
 
 ## Roadmap and validation
 

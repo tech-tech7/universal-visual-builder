@@ -6,6 +6,7 @@ import {
   CSS,
   JS,
   analyze,
+  adoptKeys,
   changeText,
   setStyles,
   remove,
@@ -81,11 +82,7 @@ let viewport = 960,
 let pagePath = HTML,
   panX = 0,
   panY = 0;
-const rawFiles = () => history.current.files;
-const files = () =>
-  pagePath === HTML
-    ? rawFiles()
-    : { ...rawFiles(), [HTML]: rawFiles()[pagePath] };
+const files = () => history.current.files;
 const object = () => ix.objects.get(selected);
 const safe =
   (fn) =>
@@ -113,19 +110,26 @@ function persist() {
   }
 }
 function commit(next, id = selected) {
-  const stored =
-    pagePath === HTML
-      ? next
-      : { ...next, [pagePath]: next[HTML], [HTML]: rawFiles()[HTML] };
-  history.commit({ ...history.current, files: stored });
+  if (next === files()) return;
+  const verified = analyze(next, pagePath);
+  if (verified.issues.length) throw Error(verified.issues.join("\n"));
+  history.commit({ ...history.current, files: next });
   selected = id;
-  refresh();
+  refresh(false);
 }
-function refresh() {
-  if (!Object.hasOwn(rawFiles(), pagePath)) pagePath = HTML;
-  ix = analyze(files());
-  if (!ix.objects.has(selected)) selected = "";
-  multiple = new Set([...multiple].filter((id) => ix.objects.has(id)));
+function refresh(reconcile = true) {
+  if (!Object.hasOwn(files(), pagePath)) pagePath = HTML;
+  const previous = ix;
+  ix = analyze(files(), pagePath);
+  const resolve = (id) => {
+    if (ix.issues.length || previous.page !== pagePath) return "";
+    const key = previous.objects.get(id)?.key;
+    if (reconcile && key) return ix.byKey.get(key)?.id || "";
+    if (reconcile && previous.body !== ix.body) return "";
+    return ix.objects.has(id) ? id : "";
+  };
+  selected = resolve(selected);
+  multiple = new Set([...multiple].map(resolve).filter(Boolean));
   persist();
   render();
 }
@@ -145,10 +149,11 @@ function setMode(m) {
 }
 function setFile(path, offset) {
   file = path;
-  if (path.endsWith(".html")) {
+  if (path.toLowerCase().endsWith(".html") && path !== pagePath) {
     pagePath = path;
-    ix = analyze(files());
+    ix = analyze(files(), pagePath);
     selected = "";
+    multiple.clear();
   }
   if (!["Code", "Split"].includes(mode)) mode = "Split";
   render();
@@ -179,7 +184,7 @@ const editor = sourceEditor(
   (path, text) => {
     history.commit({
       ...history.current,
-      files: { ...rawFiles(), [path]: text },
+      files: { ...files(), [path]: text },
     });
     refresh();
   },
@@ -225,14 +230,14 @@ function renderCode() {
     "Format",
     async () => {
       const path = file,
-        original = rawFiles()[path];
+        original = files()[path];
       try {
         const formatted = await formatFile(path, original);
-        if (rawFiles()[path] !== original)
+        if (files()[path] !== original)
           throw Error("Source changed while formatting. Retry.");
         history.commit({
           ...history.current,
-          files: { ...rawFiles(), [path]: formatted },
+          files: { ...files(), [path]: formatted },
         });
         refresh();
       } catch (e) {
@@ -242,7 +247,7 @@ function renderCode() {
     "format-action",
   );
   $("fileTabs").append(format);
-  editor.open(file, rawFiles()[file]);
+  editor.open(file, files()[file]);
 }
 function render() {
   const visual = mode === "Design" || mode === "Split",
@@ -357,7 +362,7 @@ function renderLeft() {
       lib.append(
         btn(
           name,
-          runAction(() => instantiate(files(), name)),
+          runAction(() => instantiate(files(), name, pagePath)),
           "",
           "box",
         ),
@@ -385,7 +390,7 @@ function renderLeft() {
     );
   else {
     const list = el("div", null, "stack");
-    for (const o of ix.objects.values()) {
+    for (const o of ix.issues.length ? [] : ix.objects.values()) {
       const b = btn(
         o.id,
         (e) => pick(o.id, e.shiftKey),
@@ -417,7 +422,7 @@ function cssField(label, prop, fallback = "") {
   return input(
     label,
     value,
-    safe((v) => commit(setStyles(files(), selected, { [prop]: v }))),
+    safe((v) => commit(setStyles(files(), selected, { [prop]: v }, pagePath))),
   );
 }
 function toggle(label, on, fn) {
@@ -502,7 +507,7 @@ function renderInspector() {
         el("div", history.current.type, "mono"),
         select(
           "Active page",
-          choices(Object.keys(rawFiles()).filter((k) => k.endsWith(".html"))),
+          choices(Object.keys(files()).filter((k) => k.endsWith(".html"))),
           pagePath,
           (v) => {
             pagePath = v;
@@ -521,7 +526,7 @@ function renderInspector() {
   toolbar.append(
     btn(
       "Duplicate",
-      runAction(() => duplicate(files(), selected)),
+      runAction(() => duplicate(files(), selected, pagePath)),
     ),
     btn("Delete", confirmDelete),
     btn(
@@ -532,6 +537,7 @@ function renderInspector() {
           selected,
           "data-locked",
           String(o.attrs["data-locked"] !== "true"),
+          pagePath,
         ),
       ),
     ),
@@ -545,7 +551,7 @@ function renderInspector() {
         "Definition",
         btn(
           "Add instance",
-          runAction(() => instantiate(files(), o.id)),
+          runAction(() => instantiate(files(), o.id, pagePath)),
           "outline",
         ),
       ),
@@ -560,7 +566,9 @@ function renderInspector() {
       input(
         "Instance text override",
         o.attrs["data-text"],
-        safe((v) => commit(attribute(files(), selected, "data-text", v))),
+        safe((v) =>
+          commit(attribute(files(), selected, "data-text", v, pagePath)),
+        ),
       ),
     );
   else if (canText)
@@ -568,7 +576,7 @@ function renderInspector() {
       input(
         "Text",
         o.node.childNodes.map((c) => c.value).join(""),
-        safe((v) => commit(changeText(files(), selected, v))),
+        safe((v) => commit(changeText(files(), selected, v, pagePath))),
       ),
     );
   if (["img", "video"].includes(o.tag))
@@ -576,7 +584,7 @@ function renderInspector() {
       input(
         "Source URL",
         o.attrs.src,
-        safe((v) => commit(attribute(files(), selected, "src", v))),
+        safe((v) => commit(attribute(files(), selected, "src", v, pagePath))),
       ),
     );
   if (o.tag === "a")
@@ -584,7 +592,7 @@ function renderInspector() {
       input(
         "Destination",
         o.attrs.href,
-        safe((v) => commit(attribute(files(), selected, "href", v))),
+        safe((v) => commit(attribute(files(), selected, "href", v, pagePath))),
       ),
     );
   if (o.tag === "input")
@@ -592,7 +600,9 @@ function renderInspector() {
       input(
         "Placeholder",
         o.attrs.placeholder,
-        safe((v) => commit(attribute(files(), selected, "placeholder", v))),
+        safe((v) =>
+          commit(attribute(files(), selected, "placeholder", v, pagePath)),
+        ),
       ),
     );
   if (content.length) panel.append(section("Content", ...content));
@@ -623,7 +633,9 @@ function renderInspector() {
           .get(selected)
           ?.at(-1)
           ?.nodes?.find((n) => n.prop === "display")?.value || "block",
-        safe((v) => commit(setStyles(files(), selected, { display: v }))),
+        safe((v) =>
+          commit(setStyles(files(), selected, { display: v }, pagePath)),
+        ),
       ),
       cssField("Grid columns", "grid-template-columns"),
       row(cssField("Gap", "gap"), cssField("Alignment", "align-items")),
@@ -638,7 +650,7 @@ function renderInspector() {
       "Object",
       btn(
         "Create component",
-        runAction(() => component(files(), selected)),
+        runAction(() => component(files(), selected, pagePath)),
         "list-item",
         "box",
       ),
@@ -656,15 +668,12 @@ function pageDialog() {
     btn(
       "Create page",
       safe(() => {
-        if (
-          !/^[a-z0-9_-]+\.html$/i.test(path) ||
-          Object.hasOwn(rawFiles(), path)
-        )
+        if (!/^[a-z0-9_-]+\.html$/i.test(path) || Object.hasOwn(files(), path))
           throw Error("Choose an unused HTML filename.");
         const blank = createProject(path.slice(0, -5), "Website", runtime);
         history.commit({
           ...history.current,
-          files: { ...rawFiles(), [path]: blank.files[HTML] },
+          files: { ...files(), [path]: blank.files[HTML] },
         });
         pagePath = file = path;
         selected = "";
@@ -707,7 +716,9 @@ function breakpointDialog() {
     btn(
       "Apply override",
       safe(() => {
-        commit(breakpointStyle(files(), selected, width, prop, value));
+        commit(
+          breakpointStyle(files(), selected, width, prop, value, pagePath),
+        );
         $("modal").close();
       }),
       "primary",
@@ -724,9 +735,7 @@ function attributeDialog() {
     btn(
       "Apply attribute",
       safe(() => {
-        if (key === "id")
-          throw Error("Change identity and its references in source.");
-        commit(attribute(files(), selected, key, value));
+        commit(attribute(files(), selected, key, value, pagePath));
         $("modal").close();
       }),
       "primary",
@@ -750,13 +759,18 @@ function moveDialog() {
       btn(
         dest.id || "Artboard",
         safe(() => {
-          const f = moveInto(files(), selected, dest.id);
+          const f = moveInto(files(), selected, dest.id, pagePath);
           commit(
-            setStyles(f, selected, {
-              position: dest.id ? "relative" : "absolute",
-              left: "0px",
-              top: "0px",
-            }),
+            setStyles(
+              f,
+              selected,
+              {
+                position: dest.id ? "relative" : "absolute",
+                left: "0px",
+                top: "0px",
+              },
+              pagePath,
+            ),
           );
           $("modal").close();
         }),
@@ -783,14 +797,20 @@ function groupSelection() {
       "Container",
       { x: 32, y: 32 },
       parent,
+      pagePath,
     );
     for (const key of members) {
-      next = moveInto(next, key, id);
-      next = setStyles(next, key, {
-        position: "relative",
-        left: "0px",
-        top: "0px",
-      });
+      next = moveInto(next, key, id, pagePath);
+      next = setStyles(
+        next,
+        key,
+        {
+          position: "relative",
+          left: "0px",
+          top: "0px",
+        },
+        pagePath,
+      );
     }
     multiple.clear();
     commit(next, id);
@@ -811,7 +831,7 @@ function confirmDelete() {
     btn(
       "Delete object",
       safe(() => {
-        commit(remove(files(), id), "");
+        commit(remove(files(), id, pagePath), "");
         $("modal").close();
       }),
       "primary",
@@ -872,10 +892,16 @@ function wireCanvas() {
     e.preventDefault();
     const k = e.dataTransfer.getData("text/x-forma-tool");
     if (tools[k]) {
-      const r = addObject(files(), k, {
-        x: quant(e.clientX),
-        y: quant(e.clientY),
-      });
+      const r = addObject(
+        files(),
+        k,
+        {
+          x: quant(e.clientX),
+          y: quant(e.clientY),
+        },
+        undefined,
+        pagePath,
+      );
       commit(r.files, r.id);
     }
   });
@@ -975,7 +1001,7 @@ function wireCanvas() {
           box.w = Math.max(4, quant(Math.abs(dx)));
           box.h = Math.max(3, quant(Math.abs(dy)));
         }
-        const r = addObject(files(), d.tool, box);
+        const r = addObject(files(), d.tool, box, undefined, pagePath);
         tool = "Select";
         multiple = new Set([r.id]);
         commit(r.files, r.id);
@@ -994,7 +1020,7 @@ function wireCanvas() {
         )
           style.position = "relative";
         multiple = new Set([d.id]);
-        commit(setStyles(files(), d.id, style), d.id);
+        commit(setStyles(files(), d.id, style, pagePath), d.id);
       }
     })();
     d.ghost?.remove();
@@ -1073,7 +1099,7 @@ function renderLogic() {
       input("Text or color value", flow.value, (v) => (flow.value = v)),
       btn(
         "Add workflow",
-        runAction(() => addFlow(files(), flow)),
+        runAction(() => addFlow(files(), flow, pagePath)),
         "primary",
         "logic",
       ),
@@ -1123,11 +1149,7 @@ function renderGraph() {
       btn(r.from, () => jump(r.from)),
       el("span", "── " + r.kind + " →"),
       btn(r.to, () => jump(r.to)),
-      btn(
-        "View source",
-        () => setFile(r.file === HTML ? pagePath : r.file, r.at),
-        "outline",
-      ),
+      btn("View source", () => setFile(r.file, r.at), "outline"),
     );
     list.append(line);
   }
@@ -1197,6 +1219,19 @@ function projectMenu() {
       });
       refresh();
     }),
+    ...(!ix.issues.length && [...ix.objects.values()].some((o) => !o.key)
+      ? [
+          btn(
+            "Assign stable object keys to this page",
+            safe(() => {
+              commit(adoptKeys(files(), pagePath));
+              $("modal").close();
+              notify("Object keys assigned. Undo restores the original HTML.");
+            }),
+            "outline",
+          ),
+        ]
+      : []),
     btn("New project", newDialog, "outline"),
     btn("Open ZIP", () => $("fileInput").click(), "outline"),
     btn("Export project", exportProject, "primary"),
@@ -1241,7 +1276,7 @@ function preview() {
   frame.setAttribute("sandbox", "allow-scripts");
   previewFrame = frame;
   const doc = new DOMParser().parseFromString(
-    previewDocument(files()),
+    previewDocument(files(), pagePath),
     "text/html",
   );
   const logger = doc.createElement("script");
@@ -1261,7 +1296,7 @@ window.addEventListener("message", (e) => {
   if (e.source !== previewFrame?.contentWindow || !$("modal").open) return;
   if (typeof e.data?.formaPage === "string") {
     const path = e.data.formaPage.replace(/^\.\//, "");
-    if (Object.hasOwn(rawFiles(), path) && path.endsWith(".html")) {
+    if (Object.hasOwn(files(), path) && path.endsWith(".html")) {
       const before = pagePath;
       pagePath = path;
       preview();
@@ -1397,7 +1432,7 @@ function setup() {
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d" && selected) {
       e.preventDefault();
-      runAction(() => duplicate(files(), selected))();
+      runAction(() => duplicate(files(), selected, pagePath))();
     }
     if (e.key === "Delete" && selected) confirmDelete();
     if (e.key === "Escape") pickTool("Select");

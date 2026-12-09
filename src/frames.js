@@ -87,8 +87,8 @@ export function paint(frame, ix, files, selected) {
 }
 export const designDocument =
   '<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src &apos;none&apos;; style-src &apos;unsafe-inline&apos;; img-src https: data:; media-src https:; form-action &apos;none&apos;; base-uri &apos;none&apos;"></head><body></body></html>';
-export function previewDocument(files) {
-  const doc = new DOMParser().parseFromString(files[HTML], "text/html");
+export function previewDocument(files, page = HTML) {
+  const doc = new DOMParser().parseFromString(files[page], "text/html");
   for (const el of doc.querySelectorAll('base,meta[http-equiv="refresh" i]'))
     el.remove();
   const csp = doc.createElement("meta");

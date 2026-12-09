@@ -1,3 +1,4 @@
+import { checkPageEditing } from "./pages-browser.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile, mkdtemp, writeFile } from "node:fs/promises";
@@ -126,13 +127,11 @@ try {
   await page.locator("#newProject").click();
   await page.getByRole("button", { name: "Create blank project" }).click();
   assert.equal(await canvas.locator("[id]").count(), 0);
-  await page
-    .locator("#fileInput")
-    .setInputFiles({
-      name: "test.zip",
-      mimeType: "application/zip",
-      buffer: data,
-    });
+  await page.locator("#fileInput").setInputFiles({
+    name: "test.zip",
+    mimeType: "application/zip",
+    buffer: data,
+  });
   await canvas.locator("#instance-2").waitFor();
   const app = await browser.newPage();
   await app.goto(base + "/export/");
@@ -144,8 +143,9 @@ try {
       .evaluate((n) => !!n.shadowRoot?.firstElementChild),
   );
   assert.deepEqual(errors, []);
+  await checkPageEditing(browser, base);
   console.log(
-    "PASS · Draw, inspector, bidirectional edit, workflow, graph, preview, components, autosave, import and standalone ZIP execution.",
+    "PASS · Draw, inspector, bidirectional edit, workflow, graph, preview, components, autosave, import and standalone ZIP execution, page isolation and atomic undo.",
   );
 } finally {
   await browser?.close();

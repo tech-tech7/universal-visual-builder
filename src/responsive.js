@@ -1,9 +1,11 @@
+import { requireSinglePage } from "./documents.js";
 import postcss from "postcss";
-import { editable, CSS } from "./source.js";
-export function breakpointStyle(files, id, width, prop, value) {
-  const ix = editable(files);
+import { editable, CSS, HTML } from "./source.js";
+export function breakpointStyle(files, id, width, prop, value, page = HTML) {
+  const ix = editable(files, page);
   if (!ix.objects.has(id) || !/^[-_a-zA-Z][\w-]*$/.test(id))
     throw Error("Choose an object with a simple CSS ID.");
+  requireSinglePage(ix, id, CSS);
   if (!Number.isSafeInteger(width) || width < 200 || width > 4000)
     throw Error("Use a breakpoint between 200 and 4000 pixels.");
   const params = "(max-width: " + width + "px)";

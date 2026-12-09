@@ -1,4 +1,9 @@
-import { parse as htmlParse } from "parse5";
+import {
+  indexDocument,
+  projectIds,
+  newKeyAttribute,
+  requireSinglePage,
+} from "./documents.js";
 import postcss from "postcss";
 import { parse as jsParse } from "acorn";
 import { simple } from "acorn-walk";
@@ -16,71 +21,22 @@ export const escapeAttr = (value) =>
 export function patch(text, start, end, value) {
   return text.slice(0, start) + value + text.slice(end);
 }
-export function analyze(files) {
-  const issues = [],
-    objects = new Map(),
-    templates = new Map(),
-    references = [],
+export function analyze(files, page = HTML) {
+  const document = indexDocument(page, files[page]);
+  const { objects } = document;
+  const issues = [...document.issues],
+    references = [...document.references],
     styles = new Map();
-  const doc = htmlParse(files[HTML], {
-    sourceCodeLocationInfo: true,
-    onParseError: (e) => {
-      if (e.code !== "missing-doctype")
-        issues.push("HTML line " + e.startLine + " · " + e.code);
-    },
-  });
-  let body;
-  function visit(node, parent = null, inBody = false, definition = null) {
-    const loc = node.sourceCodeLocation;
-    if (node.tagName === "body") {
-      body = node;
-      inBody = true;
-    }
-    const attrs = Object.fromEntries(
-      (node.attrs || []).map((a) => [a.name, a.value]),
-    );
-    let owner = parent;
-    if (node.tagName && inBody && loc && attrs.id) {
-      if (objects.has(attrs.id))
-        issues.push(
-          'Duplicate ID "' + attrs.id + '". Rename one occurrence in HTML.',
-        );
-      const obj = {
-        id: attrs.id,
-        tag: node.tagName,
-        attrs,
-        loc,
-        parent,
-        definition,
-        node,
-      };
-      objects.set(attrs.id, obj);
-      owner = obj.id;
-      if (node.tagName === "template") {
-        templates.set(obj.id, obj);
-        definition = obj.id;
-      }
-      if (attrs["data-instance"])
-        references.push({
-          from: obj.id,
-          to: attrs["data-instance"],
-          kind: "instance",
-          file: HTML,
-          at: loc.startOffset,
-        });
-    }
-    for (const c of (node.content || node).childNodes || [])
-      visit(c, owner, inBody, definition);
-  }
-  visit(doc);
-  if (!body?.sourceCodeLocation?.endTag)
-    issues.push("Add an explicit <body> and </body> to edit the canvas.");
+  const pagesById = projectIds(files),
+    reservedIds = new Set(pagesById.keys());
   let sheet, ast;
   try {
     sheet = postcss.parse(files[CSS], { from: undefined });
     sheet.walkRules((rule) => {
       for (const selector of rule.selectors) {
-        if (selector[0] !== "#" || !objects.has(selector.slice(1))) continue;
+        if (selector[0] !== "#") continue;
+        reservedIds.add(selector.slice(1));
+        if (!objects.has(selector.slice(1))) continue;
         const id = selector.slice(1);
         references.push({
           from: CSS,
@@ -113,6 +69,7 @@ export function analyze(files) {
         ) {
           const id =
             property === "querySelector" ? arg.value.slice(1) : arg.value;
+          reservedIds.add(id);
           if (
             objects.has(id) &&
             (property !== "querySelector" || arg.value[0] === "#")
@@ -130,47 +87,68 @@ export function analyze(files) {
   } catch (e) {
     issues.push("JavaScript · " + e.message);
   }
-  return { issues, objects, templates, references, styles, body, sheet, ast };
+  return {
+    ...document,
+    issues,
+    references,
+    styles,
+    sheet,
+    ast,
+    pagesById,
+    reservedIds,
+  };
 }
-export function editable(files) {
-  const ix = analyze(files);
+export function editable(files, page = HTML) {
+  const ix = analyze(files, page);
   if (ix.issues.length) throw Error(ix.issues.join("\n"));
   return ix;
 }
 export function uniqueId(ix, base) {
   let i = 1;
-  while (ix.objects.has(base + "-" + i)) i++;
+  while (ix.reservedIds.has(base + "-" + i)) i++;
   return base + "-" + i;
 }
-export function insertHtml(files, fragment, parent) {
-  const ix = editable(files),
+// Explicit, undoable adoption for authored or legacy HTML.
+export function adoptKeys(files, page = HTML) {
+  let source = files[page];
+  const objects = [...editable(files, page).objects.values()].reverse();
+  for (const object of objects) {
+    if (object.key) continue;
+    const at = object.loc.attrs.id.endOffset;
+    source = patch(source, at, at, " " + newKeyAttribute());
+  }
+  return source === files[page] ? files : { ...files, [page]: source };
+}
+export function insertHtml(files, fragment, parent, page = HTML) {
+  const ix = editable(files, page),
     node = parent ? ix.objects.get(parent)?.node : ix.body;
   const at = node?.sourceCodeLocation?.endTag?.startOffset;
   if (at == null)
     throw Error("Choose a container with an explicit closing tag.");
   return {
     ...files,
-    [HTML]: patch(files[HTML], at, at, "\n" + fragment + "\n"),
+    [page]: patch(files[page], at, at, "\n" + fragment + "\n"),
   };
 }
-export function changeText(files, id, text) {
-  const o = editable(files).objects.get(id);
+export function changeText(files, id, text, page = HTML) {
+  const o = editable(files, page).objects.get(id);
   if (!o?.loc.endTag || o.node.childNodes.some((c) => c.nodeName !== "#text"))
     throw Error("Edit nested content and comments in HTML source.");
   return {
     ...files,
-    [HTML]: patch(
-      files[HTML],
+    [page]: patch(
+      files[page],
       o.loc.startTag.endOffset,
       o.loc.endTag.startOffset,
       escapeText(text),
     ),
   };
 }
-export function setStyles(files, id, props) {
-  const ix = editable(files);
+export function setStyles(files, id, props, page = HTML) {
+  const ix = editable(files, page);
   if (!ix.objects.has(id) || !/^[-_a-zA-Z][\w-]*$/.test(id))
     throw Error("Visual style editing requires a simple unique ID.");
+  requireSinglePage(ix, id, CSS);
   const rules = ix.styles.get(id) || [];
   if (rules.length > 1)
     throw Error(
@@ -194,20 +172,20 @@ export function setStyles(files, id, props) {
   postcss.parse(css);
   return { ...files, [CSS]: css };
 }
-export function nodeSource(files, id) {
-  const o = editable(files).objects.get(id);
+export function nodeSource(files, id, page = HTML) {
+  const o = editable(files, page).objects.get(id);
   if (!o) throw Error("Select an object.");
-  return files[HTML].slice(o.loc.startOffset, o.loc.endOffset);
+  return files[page].slice(o.loc.startOffset, o.loc.endOffset);
 }
-export function remove(files, id) {
-  const o = editable(files).objects.get(id);
+export function remove(files, id, page = HTML) {
+  const o = editable(files, page).objects.get(id);
   return {
     ...files,
-    [HTML]: patch(files[HTML], o.loc.startOffset, o.loc.endOffset, ""),
+    [page]: patch(files[page], o.loc.startOffset, o.loc.endOffset, ""),
   };
 }
-export function moveInto(files, id, parent) {
-  const ix = editable(files),
+export function moveInto(files, id, parent, page = HTML) {
+  const ix = editable(files, page),
     o = ix.objects.get(id),
     dest = ix.objects.get(parent);
   if (!o || (parent && !dest)) throw Error("Unknown object.");
@@ -217,5 +195,10 @@ export function moveInto(files, id, parent) {
     dest.loc.endOffset <= o.loc.endOffset
   )
     throw Error("Choose a container outside the selection.");
-  return insertHtml(remove(files, id), nodeSource(files, id), parent);
+  return insertHtml(
+    remove(files, id, page),
+    nodeSource(files, id, page),
+    parent,
+    page,
+  );
 }

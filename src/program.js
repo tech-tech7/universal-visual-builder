@@ -1,3 +1,4 @@
+import { newKeyAttribute, requireSinglePage } from "./documents.js";
 import {
   editable,
   HTML,
@@ -49,37 +50,42 @@ export function readFlows(ix) {
   });
   return { entries, array };
 }
-export function addFlow(files, flow) {
-  const ix = editable(files),
+export function addFlow(files, flow, page = HTML) {
+  const ix = editable(files, page),
     { entries, array } = readFlows(ix);
   if (!ix.objects.has(flow.source) || !ix.objects.has(flow.target))
     throw Error("Select an event source and target.");
+  for (const id of [flow.source, flow.target]) requireSinglePage(ix, id, JS);
   const last = entries.at(-1),
     at = last?.end ?? array.start + 1;
   const text = (last ? "," : "") + "\n  " + JSON.stringify(flow);
   return { ...files, [JS]: patch(files[JS], at, at, text) };
 }
-export function component(files, id) {
-  const ix = editable(files),
+export function component(files, id, page = HTML) {
+  const ix = editable(files, page),
     o = ix.objects.get(id);
   if (!o || o.definition || o.tag === "template")
     throw Error("Choose a canvas object or group.");
   const name = uniqueId(ix, "component"),
     host = uniqueId(ix, "instance");
-  const fragment = files[HTML].slice(o.loc.startOffset, o.loc.endOffset);
+  const fragment = files[page].slice(o.loc.startOffset, o.loc.endOffset);
   const next = {
     ...files,
-    [HTML]: patch(
-      files[HTML],
+    [page]: patch(
+      files[page],
       o.loc.startOffset,
       o.loc.endOffset,
       '<template id="' +
         name +
-        '">' +
+        '" ' +
+        newKeyAttribute() +
+        ">" +
         fragment +
         '</template>\n<div id="' +
         host +
-        '" data-instance="' +
+        '" ' +
+        newKeyAttribute() +
+        ' data-instance="' +
         name +
         '"></div>',
     ),
@@ -89,25 +95,38 @@ export function component(files, id) {
       .filter((n) => n.type === "decl")
       .map((n) => [n.prop, n.value]),
   );
-  return { files: setStyles(next, host, styles), id: host };
+  return { files: setStyles(next, host, styles, page), id: host };
 }
-export function instantiate(files, name) {
-  const ix = editable(files);
+export function instantiate(files, name, page = HTML) {
+  const ix = editable(files, page);
   if (!ix.templates.has(name)) throw Error("Unknown component");
   const id = uniqueId(ix, "instance");
   const next = insertHtml(
     files,
-    '<div id="' + id + '" data-instance="' + escapeAttr(name) + '"></div>',
+    '<div id="' +
+      id +
+      '" ' +
+      newKeyAttribute() +
+      ' data-instance="' +
+      escapeAttr(name) +
+      '"></div>',
+    undefined,
+    page,
   );
   return {
     id,
-    files: setStyles(next, id, {
-      position: "absolute",
-      left: "40px",
-      top: "40px",
-      width: "180px",
-      height: "84px",
-    }),
+    files: setStyles(
+      next,
+      id,
+      {
+        position: "absolute",
+        left: "40px",
+        top: "40px",
+        width: "180px",
+        height: "84px",
+      },
+      page,
+    ),
   };
 }
 export function edges(ix) {
@@ -118,7 +137,7 @@ export function edges(ix) {
         from: o.parent,
         to: o.id,
         kind: "contains",
-        file: HTML,
+        file: ix.page,
         at: o.loc.startOffset,
       });
   try {

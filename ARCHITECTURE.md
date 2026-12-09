@@ -4,7 +4,7 @@
 
 The editable document is a set of UTF-8 files. HTML, CSS and JavaScript are authoritative, including comments and formatting. A parser index holds HTML element ranges and parentage from parse5, stylesheet rules from PostCSS and JavaScript syntax from Acorn. The index is derived after each edit. A visual command reads the current index and patches a bounded source range. Undo stores the complete transaction across affected files. Source drafts, including invalid drafts, can be saved. Visual tools suspend on parse conflicts until the user repairs the source or undoes the change.
 
-Stable HTML IDs join selection, styles, interactions and dependencies. Duplicate IDs create an actionable conflict. Unidentified and implied nodes are preserved. Visual text replacement is limited to leaf elements. Style controls edit a supported, unique ID rule. Custom rules and code remain independently editable. Components use native HTML templates and a small exported hydration function. Workflows use editable JavaScript configuration plus a readable event dispatcher. Only literal workflow data is reconstructed into visual controls. Dynamic logic stays in the code editor.
+HTML IDs join authored styles, interactions and dependencies. Duplicate IDs within one source document create a conflict. Unidentified and implied nodes are preserved. Visual text replacement is limited to leaf elements. Style controls edit a supported, unique ID rule. Custom rules and code remain independently editable. Components use native HTML templates and a small exported hydration function. Workflows use editable JavaScript configuration plus a readable event dispatcher. Only literal workflow data is reconstructed into visual controls. Dynamic logic stays in the code editor.
 
 ## Execution boundaries
 
@@ -21,3 +21,11 @@ The canvas uses a script-disabled design document. It projects a restricted HTML
 ## Evolution
 
 Adapters for additional languages must define parsing, supported mutations, diagnostics, dependencies and emission tests. A future service layer can handle GitHub OAuth, encrypted secrets and deploy jobs. AI proposals should enter through the same reviewable multi-file transactions. Native targets need platform-specific build and device tests. Each extension must preserve opaque code through round trips.
+
+## Document identity and source scope
+
+The primary key for a tracked object is its HTML file path plus its `data-forma-key`. The editable HTML ID remains the address used by CSS and the exported runtime. A template definition and each instance host have separate keys. Instances render the definition in their own shadow root. This release indexes source nodes, including nodes inside templates. It does not assign a separate editable source location to every runtime shadow clone.
+
+Each visual command takes the actual page path and a snapshot of the real file map. parse5 indexes are cached against the exact source text and document path. The active document supplies local ranges and a project-wide index supplies the pages containing each HTML ID. Generated IDs skip occupied IDs across pages and simple selectors in the shared stylesheet. Independently authored pages can still reuse an ID. The single-object style, breakpoint and workflow commands reject shared-ID edits with the conflicting filenames. This is conservative for imported documents using a different stylesheet or script. Explicit source edits retain normal web semantics.
+
+New objects, duplicates, templates and instance hosts receive keys. A source rename that preserves the key retains selection. Replacing a tracked node with a differently keyed node clears selection. Assigning keys to legacy objects is a reversible range edit in Project settings. Reading a saved project or ZIP leaves its HTML untouched. A duplicate or empty key within one page is a source conflict.

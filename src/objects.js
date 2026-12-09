@@ -1,6 +1,8 @@
+import { keyAttribute, newKeyAttribute } from "./documents.js";
 import {
   editable,
   HTML,
+  CSS,
   uniqueId,
   insertHtml,
   setStyles,
@@ -58,8 +60,8 @@ export const tools = {
   ],
   Vector: ["svg", 120, 100, { fill: "#7760c6" }],
 };
-export function addObject(files, kind, box = {}, parent) {
-  const ix = editable(files),
+export function addObject(files, kind, box = {}, parent, page = HTML) {
+  const ix = editable(files, page),
     [tag, w, h, style, text = ""] = tools[kind],
     id = uniqueId(ix, kind.toLowerCase());
   const attrs =
@@ -81,81 +83,133 @@ export function addObject(files, kind, box = {}, parent) {
     tag +
     ' id="' +
     id +
-    '"' +
+    '" ' +
+    newKeyAttribute() +
     attrs +
     (["input", "img"].includes(tag) ? ">" : ">" + content + "</" + tag + ">");
-  const result = insertHtml(files, fragment, parent);
+  const result = insertHtml(files, fragment, parent, page);
   return {
     id,
-    files: setStyles(result, id, {
-      position: parent ? "relative" : "absolute",
-      left: (box.x ?? 32) + "px",
-      top: (box.y ?? 32) + "px",
-      width: (box.w ?? w) + "px",
-      height: (box.h ?? h) + "px",
-      ...style,
-    }),
+    files: setStyles(
+      result,
+      id,
+      {
+        position: parent ? "relative" : "absolute",
+        left: (box.x ?? 32) + "px",
+        top: (box.y ?? 32) + "px",
+        width: (box.w ?? w) + "px",
+        height: (box.h ?? h) + "px",
+        ...style,
+      },
+      page,
+    ),
   };
 }
-export function attribute(files, id, name, value) {
+export function attribute(files, id, name, value, page = HTML) {
+  if (["id", keyAttribute].includes(name.toLowerCase()))
+    throw Error("Edit identity and its references in HTML source.");
   if (!/^[\w:-]+$/.test(name)) throw Error("Invalid attribute name.");
-  const o = editable(files).objects.get(id),
+  const o = editable(files, page).objects.get(id),
     attr = o.loc.attrs?.[name];
   const text = name + '="' + escapeAttr(value) + '"';
   const at = o.loc.startTag.startOffset + 1 + o.tag.length;
   return {
     ...files,
-    [HTML]: attr
-      ? patch(files[HTML], attr.startOffset, attr.endOffset, text)
-      : patch(files[HTML], at, at, " " + text),
+    [page]: attr
+      ? patch(files[page], attr.startOffset, attr.endOffset, text)
+      : patch(files[page], at, at, " " + text),
   };
 }
-export function duplicate(files, id) {
-  const ix = editable(files),
+export function duplicate(files, id, page = HTML) {
+  const ix = editable(files, page),
     obj = ix.objects.get(id),
     base = obj.loc.startOffset;
-  let fragment = files[HTML].slice(base, obj.loc.endOffset),
-    result = files;
-  const children = [...ix.objects.values()]
-    .filter(
-      (o) => o.loc.startOffset >= base && o.loc.endOffset <= obj.loc.endOffset,
-    )
-    .reverse();
-  const ids = new Map();
-  for (const o of children) {
-    const newid = uniqueId(ix, o.id + "-copy"),
-      attr = o.loc.attrs.id;
-    ids.set(o.id, newid);
+  let fragment = files[page].slice(base, obj.loc.endOffset);
+  const ids = new Map(),
+    edits = [];
+  for (const o of ix.objects.values()) {
+    if (o.loc.startOffset < base || o.loc.endOffset > obj.loc.endOffset)
+      continue;
+    ids.set(o.id, uniqueId(ix, o.id + "-copy"));
+  }
+  function visit(node) {
+    const loc = node.sourceCodeLocation;
+    const attrs = Object.fromEntries(
+      (node.attrs || []).map((a) => [a.name, a.value]),
+    );
+    if (loc?.attrs) {
+      for (const [name, value] of Object.entries(attrs)) {
+        const range = loc.attrs[name];
+        if (!range) continue;
+        let text;
+        if (name === keyAttribute) text = newKeyAttribute();
+        else if (name === "id" && ids.has(value)) {
+          text = 'id="' + escapeAttr(ids.get(value)) + '"';
+          if (!Object.hasOwn(attrs, keyAttribute))
+            text += " " + newKeyAttribute();
+        } else {
+          const mapped = remapLocalReference(name, value, ids);
+          if (mapped !== value) text = name + '="' + escapeAttr(mapped) + '"';
+        }
+        if (text !== undefined) edits.push({ range, text });
+      }
+    }
+    for (const child of (node.content || node).childNodes || []) visit(child);
+  }
+  visit(obj.node);
+  edits.sort((a, b) => b.range.startOffset - a.range.startOffset);
+  for (const { range, text } of edits)
     fragment = patch(
       fragment,
-      attr.startOffset - base,
-      attr.endOffset - base,
-      'id="' + escapeAttr(newid) + '"',
+      range.startOffset - base,
+      range.endOffset - base,
+      text,
     );
+  // Clone exact-ID rules in their original cascade context, including media
+  // queries, declaration priority, fallbacks, and comments.
+  const rules = [];
+  ix.sheet.walkRules((rule) => {
+    if (rule.selector.startsWith("#") && ids.has(rule.selector.slice(1)))
+      rules.push(rule);
+  });
+  for (const rule of rules) {
+    const oldId = rule.selector.slice(1);
+    const copy = rule.cloneAfter({ selector: "#" + ids.get(oldId) });
+    if (
+      oldId !== id ||
+      rule.parent !== ix.sheet ||
+      !copy.nodes.some((n) => n.prop === "position" && n.value === "absolute")
+    )
+      continue;
+    copy.walkDecls(/^(left|top)$/, (decl) => {
+      if (/^-?(?:\d+(?:\.\d+)?|\.\d+)px$/.test(decl.value))
+        decl.value = parseFloat(decl.value) + 16 + "px";
+    });
   }
-  result = {
-    ...files,
-    [HTML]: patch(
-      files[HTML],
-      obj.loc.endOffset,
-      obj.loc.endOffset,
-      "\n" + fragment,
-    ),
+  return {
+    id: ids.get(id),
+    files: {
+      ...files,
+      [page]: patch(
+        files[page],
+        obj.loc.endOffset,
+        obj.loc.endOffset,
+        "\n" + fragment,
+      ),
+      [CSS]: ix.sheet.toString(),
+    },
   };
-  for (const [oldId, newId] of ids) {
-    const rules = ix.styles.get(oldId) || [];
-    if (rules.length > 1)
-      throw Error("Duplicate ID rules require resolving in CSS first.");
-    const props = Object.fromEntries(
-      (rules[0]?.nodes || [])
-        .filter((n) => n.type === "decl")
-        .map((n) => [n.prop, n.value]),
-    );
-    if (oldId === id && props.position === "absolute")
-      for (const prop of ["left", "top"])
-        if (props[prop]?.endsWith("px"))
-          props[prop] = parseFloat(props[prop]) + 16 + "px";
-    result = setStyles(result, newId, props);
-  }
-  return { id: ids.get(id), files: result };
+}
+
+const idRefs = new Set(
+  "for form list headers aria-labelledby aria-describedby aria-controls aria-owns aria-flowto aria-activedescendant aria-details aria-errormessage data-instance".split(
+    " ",
+  ),
+);
+function remapLocalReference(name, value, ids) {
+  if (name === "href" && value.startsWith("#") && ids.has(value.slice(1)))
+    return "#" + ids.get(value.slice(1));
+  if (idRefs.has(name))
+    return value.replace(/[^\t\n\f\r ]+/g, (id) => ids.get(id) ?? id);
+  return value;
 }
