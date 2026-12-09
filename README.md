@@ -13,7 +13,7 @@ Use Node.js 22.12 or newer. Run `npm ci` and `npm run dev`. Run `npm run build` 
 1. Choose Button in Insert and drag a rectangle on the artboard. Click the Text tool and draw a text object beside it.
 2. Select Logic. Choose the button as the event source, click as the event, the text object as the target and counter as the action. Set the increment to one and add the workflow.
 3. Open Preview and click the button. The text displays the updated count.
-4. Open Split, select an object and edit its HTML, stylesheet or workflow source. Invalid syntax and duplicate IDs produce diagnostics. Correct the draft in source or use Undo to return to the previous version.
+4. Open Split, select an object and edit its HTML, stylesheet or workflow source. Invalid syntax and duplicate IDs produce diagnostics. The canvas shows the most recent parseable source for a file with an error. Correct the draft in source or choose **Restore last valid** in the inspector. Both the draft and its checkpoint survive reload and ZIP import. A project imported with invalid source may have no checkpoint.
 5. Choose Export. Unzip the project and open index.html or serve the directory with a static server. Import ZIP reopens a compatible project.
 
 ## Editing

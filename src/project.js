@@ -1,5 +1,6 @@
 import JSZip from "jszip";
-import { HTML, CSS, JS, escapeText } from "./source.js";
+import { HTML, CSS, JS, escapeText, editable } from "./source.js";
+import { editSource } from "./drafts.js";
 import { programSource } from "./program.js";
 
 export function createProject(name, type, runtime) {
@@ -67,24 +68,46 @@ export function createProject(name, type, runtime) {
 export class History {
   constructor(project) {
     this.current = project;
+    this.revision = 0;
     this.past = [];
     this.future = [];
   }
   commit(next) {
     if (next === this.current) return;
+    this.revision++;
     this.past.push(this.current);
     if (this.past.length > 100) this.past.shift();
     this.current = next;
     this.future = [];
   }
+  checkRevision(base) {
+    if (base !== this.revision)
+      throw Error(
+        "The project changed since this edit started. Retry on the current version.",
+      );
+  }
+  editSource(base, path, text) {
+    this.checkRevision(base);
+    this.commit(editSource(this.current, path, text));
+  }
+  editFiles(base, files, page) {
+    this.checkRevision(base);
+    if (files === this.current.files) return;
+    editable(this.current.files, page);
+    const next = validate({ ...this.current, files });
+    editable(next.files, page);
+    this.commit(next);
+  }
   undo() {
     if (this.past.length) {
+      this.revision++;
       this.future.push(this.current);
       this.current = this.past.pop();
     }
   }
   redo() {
     if (this.future.length) {
+      this.revision++;
       this.past.push(this.current);
       this.current = this.future.pop();
     }
@@ -105,6 +128,23 @@ export function validate(p) {
       typeof data !== "string"
     )
       throw Error("Unsupported project file: " + path);
+  if (
+    p.recovery !== undefined &&
+    (!p.recovery ||
+      typeof p.recovery !== "object" ||
+      Array.isArray(p.recovery) ||
+      Object.entries(p.recovery).some(
+        ([path, text]) =>
+          !Object.hasOwn(p.files, path) ||
+          !(
+            path.toLowerCase().endsWith(".html") ||
+            path === CSS ||
+            path === JS
+          ) ||
+          typeof text !== "string",
+      ))
+  )
+    throw Error("Invalid source recovery checkpoint.");
   return p;
 }
 export async function archive(project) {
@@ -115,7 +155,12 @@ export async function archive(project) {
   zip.file(
     "project.json",
     JSON.stringify(
-      { version: 1, name: project.name, type: project.type },
+      {
+        version: 1,
+        name: project.name,
+        type: project.type,
+        recovery: project.recovery,
+      },
       null,
       2,
     ),

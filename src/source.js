@@ -21,6 +21,25 @@ export const escapeAttr = (value) =>
 export function patch(text, start, end, value) {
   return text.slice(0, start) + value + text.slice(end);
 }
+export function isDesignSourceValid(path, source) {
+  if (path.toLowerCase().endsWith(".html"))
+    return indexDocument(path, source).issues.length === 0;
+  try {
+    if (path === CSS) parseSheet(source);
+    if (path === JS) parseScript(source);
+    return true;
+  } catch {
+    return false;
+  }
+}
+const parseSheet = (source) => postcss.parse(source, { from: undefined });
+const parseScript = (source) =>
+  jsParse(source, {
+    ecmaVersion: "latest",
+    sourceType: "script",
+    locations: true,
+  });
+
 export function analyze(files, page = HTML) {
   const document = indexDocument(page, files[page]);
   const { objects } = document;
@@ -31,7 +50,7 @@ export function analyze(files, page = HTML) {
     reservedIds = new Set(pagesById.keys());
   let sheet, ast;
   try {
-    sheet = postcss.parse(files[CSS], { from: undefined });
+    sheet = parseSheet(files[CSS]);
     sheet.walkRules((rule) => {
       for (const selector of rule.selectors) {
         if (selector[0] !== "#") continue;
@@ -53,11 +72,7 @@ export function analyze(files, page = HTML) {
     issues.push("CSS · " + e.reason + " (line " + e.line + ")");
   }
   try {
-    ast = jsParse(files[JS], {
-      ecmaVersion: "latest",
-      sourceType: "script",
-      locations: true,
-    });
+    ast = parseScript(files[JS]);
     simple(ast, {
       CallExpression(n) {
         const arg = n.arguments[0],

@@ -16,7 +16,7 @@ const recent = new Map();
 
 export function indexDocument(page, source) {
   const cached = recent.get(page);
-  if (cached?.source === source) return cached.index;
+  if (cached && cached.source === source) return cached.index;
   const issues = [],
     objects = new Map(),
     templates = new Map(),

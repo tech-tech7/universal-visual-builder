@@ -68,6 +68,31 @@ export async function checkPageEditing(browser, base) {
     assert.equal(await canvas.locator("#button-1").textContent(), "Button");
     await page.getByLabel("Active page").selectOption("page-2.html");
     assert.equal(await canvas.locator("#button-1").textContent(), "Page two");
+    await page.locator("#modes").getByRole("button", { name: "Split" }).click();
+    await page
+      .locator("#leftTabs")
+      .getByRole("button", { name: "Layers" })
+      .click();
+    const valid = (await stored())["page-2.html"];
+    const broken = valid.replace(
+      "Page two",
+      '<span id="button-1">Unfinished</span>',
+    );
+    await replaceSource(broken);
+    assert.equal(await canvas.locator("#button-1").textContent(), "Page two");
+    assert.match(await page.locator("#status").textContent(), /Duplicate ID/);
+    await page.reload();
+    await page.getByLabel("Active page").selectOption("page-2.html");
+    assert.equal(await canvas.locator("#button-1").textContent(), "Page two");
+    assert.equal((await stored())["page-2.html"], broken);
+    await page
+      .getByRole("button", { name: "Restore last valid page-2.html" })
+      .click();
+    assert.equal((await stored())["page-2.html"], valid);
+    await page.locator("#undo").click();
+    assert.equal((await stored())["page-2.html"], broken);
+    await page.locator("#redo").click();
+    assert.equal((await stored())["page-2.html"], valid);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

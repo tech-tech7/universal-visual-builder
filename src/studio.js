@@ -1,4 +1,5 @@
 import "./studio.css";
+import { designSources } from "./drafts.js";
 import { breakpointStyle } from "./responsive.js";
 import { formatFile } from "./format.js";
 import {
@@ -61,7 +62,8 @@ function restore() {
   return createProject("Untitled project", "Website", runtime);
 }
 let history = new History(restore()),
-  ix = analyze(history.current.files),
+  ix,
+  design,
   selected = "",
   multiple = new Set(),
   tool = "Select",
@@ -109,18 +111,28 @@ function persist() {
     $("saveState").textContent = "Unsaved · export ZIP";
   }
 }
-function commit(next, id = selected) {
-  if (next === files()) return;
-  const verified = analyze(next, pagePath);
-  if (verified.issues.length) throw Error(verified.issues.join("\n"));
-  history.commit({ ...history.current, files: next });
+function commit(next, id = selected, base = history.revision) {
+  history.editFiles(base, next, pagePath);
   selected = id;
   refresh(false);
+}
+function updateIndex() {
+  ix = analyze(files(), pagePath);
+  const sources = ix.issues.length
+    ? designSources(history.current, pagePath)
+    : files();
+  const index = sources === files() ? ix : analyze(sources, pagePath);
+  design = { index, files: sources };
+}
+function paintCanvas() {
+  // Keep malformed markup and stale offsets out of the design surface.
+  const index = design.index.issues.length ? { body: null } : design.index;
+  paint($("canvas"), index, design.files, selected);
 }
 function refresh(reconcile = true) {
   if (!Object.hasOwn(files(), pagePath)) pagePath = HTML;
   const previous = ix;
-  ix = analyze(files(), pagePath);
+  updateIndex();
   const resolve = (id) => {
     if (ix.issues.length || previous.page !== pagePath) return "";
     const key = previous.objects.get(id)?.key;
@@ -151,7 +163,7 @@ function setFile(path, offset) {
   file = path;
   if (path.toLowerCase().endsWith(".html") && path !== pagePath) {
     pagePath = path;
-    ix = analyze(files(), pagePath);
+    updateIndex();
     selected = "";
     multiple.clear();
   }
@@ -166,7 +178,12 @@ function pick(id, extend = false, highlight = true) {
   if (id) multiple.add(id);
   else multiple.clear();
   render();
-  if (highlight && id && ["Split", "Code"].includes(mode)) {
+  if (
+    !ix.issues.length &&
+    highlight &&
+    id &&
+    ["Split", "Code"].includes(mode)
+  ) {
     const o = object();
     if (!o) return;
     if (file === CSS && ix.styles.has(id)) {
@@ -182,13 +199,11 @@ function pick(id, extend = false, highlight = true) {
 const editor = sourceEditor(
   $("editor"),
   (path, text) => {
-    history.commit({
-      ...history.current,
-      files: { ...files(), [path]: text },
-    });
+    history.editSource(history.revision, path, text);
     refresh();
   },
   (path, at) => {
+    if (ix.issues.length) return;
     let match;
     if (path === pagePath)
       for (const o of ix.objects.values())
@@ -230,15 +245,11 @@ function renderCode() {
     "Format",
     async () => {
       const path = file,
-        original = files()[path];
+        original = files()[path],
+        base = history.revision;
       try {
         const formatted = await formatFile(path, original);
-        if (files()[path] !== original)
-          throw Error("Source changed while formatting. Retry.");
-        history.commit({
-          ...history.current,
-          files: { ...files(), [path]: formatted },
-        });
+        history.editSource(base, path, formatted);
         refresh();
       } catch (e) {
         notify(e.message);
@@ -285,7 +296,7 @@ function render() {
   if (code) renderCode();
   if (visual) {
     sizeBoard();
-    paint($("canvas"), ix, files(), selected);
+    paintCanvas();
     wireCanvas();
   }
   if (loadError) message = loadError;
@@ -438,7 +449,26 @@ function renderInspector() {
       section(
         "Resolve source conflict",
         el("p", ix.issues.join("\n"), "warn"),
+        el(
+          "p",
+          design.index.issues.length
+            ? "No valid design is available for this page. Your draft is in the source editor."
+            : "The canvas uses the last valid source for files with errors. Your draft is saved separately from that view.",
+          "hint",
+        ),
         btn("Edit source", () => setMode("Code"), "outline"),
+        ...[pagePath, CSS, JS]
+          .filter((path) => design.files[path] !== files()[path])
+          .map((path) =>
+            btn(
+              "Restore last valid " + path,
+              () => {
+                history.editSource(history.revision, path, design.files[path]);
+                refresh();
+              },
+              "outline",
+            ),
+          ),
         btn("Undo change", undo, "outline"),
       ),
     );
@@ -946,6 +976,8 @@ function wireCanvas() {
         extend: e.shiftKey,
       };
     } else drag = { kind: "draw", startX: e.clientX, startY: e.clientY, tool };
+    drag.revision = history.revision;
+    drag.page = pagePath;
     doc.documentElement.setPointerCapture(e.pointerId);
   };
   doc.onpointermove = (e) => {
@@ -992,6 +1024,9 @@ function wireCanvas() {
     const dx = e.clientX - d.startX,
       dy = e.clientY - d.startY;
     safe(() => {
+      history.checkRevision(d.revision);
+      if (d.page !== pagePath)
+        throw Error("The active page changed during the gesture.");
       if (d.kind === "draw") {
         const box = {
           x: quant(Math.min(e.clientX, d.startX)),
@@ -1024,7 +1059,7 @@ function wireCanvas() {
       }
     })();
     d.ghost?.remove();
-    if (d.hit?.isConnected) paint($("canvas"), ix, files(), selected);
+    if (d.hit?.isConnected) paintCanvas();
   };
 }
 function renderLogic() {
@@ -1270,13 +1305,16 @@ $("fileInput").onchange = async (e) => {
     e.target.value = "";
   }
 };
-function preview() {
+function preview(path = pagePath) {
+  const issues = analyze(files(), path).issues;
+  if (issues.length)
+    return notify("Repair the source before running this page. " + issues[0]);
   const frame = el("iframe");
   frame.title = "Running application";
   frame.setAttribute("sandbox", "allow-scripts");
   previewFrame = frame;
   const doc = new DOMParser().parseFromString(
-    previewDocument(files(), pagePath),
+    previewDocument(files(), path),
     "text/html",
   );
   const logger = doc.createElement("script");
@@ -1297,10 +1335,7 @@ window.addEventListener("message", (e) => {
   if (typeof e.data?.formaPage === "string") {
     const path = e.data.formaPage.replace(/^\.\//, "");
     if (Object.hasOwn(files(), path) && path.endsWith(".html")) {
-      const before = pagePath;
-      pagePath = path;
-      preview();
-      pagePath = before;
+      preview(path);
     } else
       notify(
         "Preview supports local project pages. External links run in exported apps.",
@@ -1338,13 +1373,14 @@ window.addEventListener("storage", (e) => {
   );
 });
 function setup() {
+  updateIndex();
   $("undo").innerHTML = icon("undo");
   $("redo").innerHTML = icon("redo");
   $("run").innerHTML = icon("play") + " Preview";
   $("export").innerHTML = icon("export") + " Export";
   $("undo").onclick = undo;
   $("redo").onclick = redo;
-  $("run").onclick = preview;
+  $("run").onclick = () => preview();
   $("export").onclick = exportProject;
   $("newProject").onclick = newDialog;
   $("projectName").onclick = projectMenu;
@@ -1413,7 +1449,7 @@ function setup() {
     if (window.innerWidth < 720 && id === "right") $(id + "Hide").click();
   }
   $("canvas").onload = () => {
-    paint($("canvas"), ix, files(), selected);
+    paintCanvas();
     wireCanvas();
   };
   $("canvas").srcdoc = designDocument;
