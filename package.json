@@ -29,6 +29,7 @@
   },
   "private": true,
   "devDependencies": {
+    "fake-indexeddb": "^6.2.9",
     "playwright-core": "^1.65.2"
   }
 }
