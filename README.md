@@ -36,7 +36,7 @@ The visual model edits uniquely identified elements with explicit source ranges.
 
 ### Working with multiple pages
 
-Draw on either page and switch pages in the inspector. Forma assigns stable object keys and chooses new HTML IDs across the project. Local edits such as text changes stay on the active page. When two pages intentionally share an HTML ID, use source for edits to their shared CSS or JavaScript. The inspector identifies the conflicting page. A direct HTML ID edit keeps a tracked object selected if its key stays in place. Review its authored references when renaming in source.
+Draw on either page and switch pages in the inspector. Forma assigns stable object keys and chooses new HTML IDs across the project. Local edits such as text changes stay on the active page. When two pages intentionally share an HTML ID, use source for edits to their shared CSS or JavaScript. The inspector identifies the conflicting page. A direct HTML ID edit keeps a tracked object selected if its key stays in place. For a coordinated rename, select the element, choose **Rename ID**, enter a new name and review the proposed source changes. Apply them together or close the dialog. Undo restores all affected files. Review custom scripts, inline styles and additional stylesheets separately. Deleting a referenced subtree identifies supported workflows and component instances that need to be disconnected first.
 
 Existing projects open as before. In Project settings, **Assign stable object keys to this page** upgrades identified objects in one undoable edit. The option appears on pages containing untracked objects.
 

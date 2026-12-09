@@ -83,15 +83,15 @@ export function indexDocument(page, source) {
         templates.set(id, obj);
         definition = id;
       }
-      if (attrs["data-instance"])
-        references.push({
-          from: id,
-          to: attrs["data-instance"],
-          kind: "instance",
-          file: page,
-          at: loc.startOffset,
-        });
     }
+    if (inBody && loc && attrs["data-instance"])
+      references.push({
+        from: id || parent || page,
+        to: attrs["data-instance"],
+        kind: "instance",
+        file: page,
+        at: loc.startOffset,
+      });
     for (const child of (node.content || node).childNodes || [])
       visit(child, parent, inBody, definition);
   }
@@ -100,6 +100,7 @@ export function indexDocument(page, source) {
     issues.push("Add an explicit <body> and </body> to edit the canvas.");
   const index = {
     page,
+    root: doc,
     issues,
     objects,
     byKey,
@@ -141,3 +142,9 @@ export function requireSinglePage(ix, id, resource) {
         " could affect those pages. Choose a distinct ID or edit the shared file directly.",
     );
 }
+
+export const idRefs = new Set(
+  "for form list headers aria-labelledby aria-describedby aria-controls aria-owns aria-flowto aria-activedescendant aria-details aria-errormessage data-instance".split(
+    " ",
+  ),
+);

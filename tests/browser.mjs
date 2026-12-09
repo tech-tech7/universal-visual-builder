@@ -96,9 +96,24 @@ try {
       .filter({ hasText: "click → counter" })
       .count(),
   );
+  await page.locator("#modes").getByRole("button", { name: "Design" }).click();
+  await canvas.locator("#button-1").click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  assert.match(await page.locator("#modalContent").textContent(), /workflow/);
+  await page.getByRole("button", { name: "Close dialog" }).click();
+  await page.getByRole("button", { name: "Rename ID", exact: true }).click();
+  await page.getByLabel("New HTML ID").fill("run-counter");
+  await page.getByRole("button", { name: "Review changes" }).click();
+  assert.match(await page.locator("#modalContent").textContent(), /app.js/);
+  await page.getByRole("button", { name: "Apply rename" }).click();
+  await canvas.locator("#run-counter").waitFor();
+  await page.locator("#undo").click();
+  await canvas.locator("#button-1").waitFor();
+  await page.locator("#redo").click();
+  await canvas.locator("#run-counter").waitFor();
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   const preview = page.frameLocator('iframe[title="Running application"]');
-  await preview.locator("#button-1").click();
+  await preview.locator("#run-counter").click();
   assert.equal(await preview.locator("#text-1").textContent(), "1");
   await page.getByRole("button", { name: "Close dialog" }).click();
   await page.locator("#modes").getByRole("button", { name: "Design" }).click();
@@ -135,7 +150,7 @@ try {
   await canvas.locator("#instance-2").waitFor();
   const app = await browser.newPage();
   await app.goto(base + "/export/");
-  await app.locator("#button-1").click();
+  await app.locator("#run-counter").click();
   assert.equal(await app.locator("#text-1").textContent(), "1");
   assert.ok(
     await app

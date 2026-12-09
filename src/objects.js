@@ -1,4 +1,4 @@
-import { keyAttribute, newKeyAttribute } from "./documents.js";
+import { idRefs, keyAttribute, newKeyAttribute } from "./documents.js";
 import {
   editable,
   HTML,
@@ -201,11 +201,6 @@ export function duplicate(files, id, page = HTML) {
   };
 }
 
-const idRefs = new Set(
-  "for form list headers aria-labelledby aria-describedby aria-controls aria-owns aria-flowto aria-activedescendant aria-details aria-errormessage data-instance".split(
-    " ",
-  ),
-);
 function remapLocalReference(name, value, ids) {
   if (name === "href" && value.startsWith("#") && ids.has(value.slice(1)))
     return "#" + ids.get(value.slice(1));

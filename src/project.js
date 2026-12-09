@@ -96,6 +96,16 @@ export class History {
     editable(this.current.files, page);
     const next = validate({ ...this.current, files });
     editable(next.files, page);
+    for (const path of Object.keys(files)) {
+      if (
+        path === page ||
+        !path.toLowerCase().endsWith(".html") ||
+        files[path] === this.current.files[path]
+      )
+        continue;
+      editable(this.current.files, path);
+      editable(files, path);
+    }
     this.commit(next);
   }
   undo() {

@@ -4,6 +4,7 @@ import {
   newKeyAttribute,
   requireSinglePage,
 } from "./documents.js";
+import { readFlows } from "./workflows.js";
 import postcss from "postcss";
 import { parse as jsParse } from "acorn";
 import { simple } from "acorn-walk";
@@ -73,6 +74,14 @@ export function analyze(files, page = HTML) {
   }
   try {
     ast = parseScript(files[JS]);
+    try {
+      for (const { flow } of readFlows({ ast }).entries) {
+        reservedIds.add(flow.source);
+        reservedIds.add(flow.target);
+      }
+    } catch {
+      /* Custom workflows remain opaque to visual authoring. */
+    }
     simple(ast, {
       CallExpression(n) {
         const arg = n.arguments[0],

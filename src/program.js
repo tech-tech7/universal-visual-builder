@@ -1,3 +1,5 @@
+import { readFlows } from "./workflows.js";
+export { readFlows } from "./workflows.js";
 import { newKeyAttribute, requireSinglePage } from "./documents.js";
 import {
   editable,
@@ -8,47 +10,11 @@ import {
   escapeAttr,
   insertHtml,
   setStyles,
+  remove,
 } from "./source.js";
 
 export function programSource() {
   return "// Edit workflows here or in the Logic panel.\nconst workflows = [];\n\nmountComponents();\nstartWorkflows(workflows);\n";
-}
-function literal(n) {
-  if (
-    n?.type === "Literal" &&
-    ["string", "number", "boolean"].includes(typeof n.value)
-  )
-    return n.value;
-  if (
-    n?.type === "UnaryExpression" &&
-    n.operator === "-" &&
-    n.argument.type === "Literal" &&
-    typeof n.argument.value === "number"
-  )
-    return -n.argument.value;
-  throw Error(
-    "This workflow uses a computed expression. Edit it in JavaScript.",
-  );
-}
-export function readFlows(ix) {
-  const decl = ix.ast?.body
-    .flatMap((n) => n.declarations || [])
-    .find((d) => d.id?.name === "workflows");
-  if (decl?.init?.type !== "ArrayExpression")
-    throw Error("Visual workflows need a literal workflows array in app.js.");
-  const array = decl.init;
-  const entries = array.elements.map((n) => {
-    if (n?.type !== "ObjectExpression")
-      throw Error("Edit dynamic workflows in JavaScript.");
-    const flow = Object.create(null);
-    for (const prop of n.properties) {
-      if (prop.type !== "Property" || prop.computed || prop.kind !== "init")
-        throw Error("Edit computed workflow properties in JavaScript.");
-      flow[prop.key.name ?? prop.key.value] = literal(prop.value);
-    }
-    return { flow, start: n.start, end: n.end };
-  });
-  return { entries, array };
 }
 export function addFlow(files, flow, page = HTML) {
   const ix = editable(files, page),
@@ -154,4 +120,54 @@ export function edges(ix) {
     /* Custom logic stays editable in source. */
   }
   return refs;
+}
+
+// Only the deletion command applies these guards. Moving an intact subtree
+// removes and reinserts its source inside one transaction and keeps its IDs.
+export function deletionImpact(ix, id) {
+  const obj = ix.objects.get(id);
+  if (!obj) throw Error("Select an object.");
+  const ids = new Set(
+    [...ix.objects.values()]
+      .filter(
+        (o) =>
+          o.loc.startOffset >= obj.loc.startOffset &&
+          o.loc.endOffset <= obj.loc.endOffset,
+      )
+      .map((o) => o.id),
+  );
+  const uses = ix.references.filter(
+    (r) =>
+      ids.has(r.to) &&
+      (r.kind === "literal lookup" ||
+        (r.kind === "instance" &&
+          (r.at < obj.loc.startOffset || r.at >= obj.loc.endOffset))),
+  );
+  if (
+    ix.ast?.body.some((n) =>
+      n.declarations?.some((d) => d.id.name === "workflows"),
+    )
+  ) {
+    try {
+      for (const entry of readFlows(ix).entries) {
+        if (ids.has(entry.flow.source) || ids.has(entry.flow.target))
+          uses.push({ kind: "workflow", file: JS, at: entry.start });
+      }
+    } catch {
+      uses.push({ kind: "unresolved workflow", file: JS, at: 0 });
+    }
+  }
+  return uses;
+}
+export function deleteObject(files, id, page = HTML) {
+  const uses = deletionImpact(editable(files, page), id);
+  if (uses.length)
+    throw Error(
+      "Disconnect the " +
+        uses[0].kind +
+        " in " +
+        uses[0].file +
+        " before deleting this object.",
+    );
+  return remove(files, id, page);
 }

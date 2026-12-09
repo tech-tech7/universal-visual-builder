@@ -1,4 +1,5 @@
 import "./studio.css";
+import { planRename } from "./refactor.js";
 import { designSources } from "./drafts.js";
 import { breakpointStyle } from "./responsive.js";
 import { formatFile } from "./format.js";
@@ -10,7 +11,6 @@ import {
   adoptKeys,
   changeText,
   setStyles,
-  remove,
   moveInto,
   insertHtml,
   nodeSource,
@@ -26,6 +26,8 @@ import {
 } from "./project.js";
 import {
   addFlow,
+  deleteObject,
+  deletionImpact,
   readFlows,
   component,
   instantiate,
@@ -537,7 +539,11 @@ function renderInspector() {
         el("div", history.current.type, "mono"),
         select(
           "Active page",
-          choices(Object.keys(files()).filter((k) => k.endsWith(".html"))),
+          choices(
+            Object.keys(files()).filter((k) =>
+              k.toLowerCase().endsWith(".html"),
+            ),
+          ),
           pagePath,
           (v) => {
             pagePath = v;
@@ -558,6 +564,7 @@ function renderInspector() {
       "Duplicate",
       runAction(() => duplicate(files(), selected, pagePath)),
     ),
+    btn("Rename ID", renameDialog),
     btn("Delete", confirmDelete),
     btn(
       o.attrs["data-locked"] === "true" ? "Unlock" : "Lock",
@@ -846,22 +853,101 @@ function groupSelection() {
     commit(next, id);
   })();
 }
+function renameDialog() {
+  const original = selected,
+    path = pagePath,
+    base = history.revision;
+  let name = original;
+  modal(
+    "Rename HTML ID",
+    input("New HTML ID", name, (value) => (name = value.trim())),
+    btn(
+      "Review changes",
+      safe(() => {
+        history.checkRevision(base);
+        const plan = planRename(files(), path, original, name);
+        const list = el("div", null, "stack");
+        for (const change of plan.changes) {
+          const source = files()[change.file];
+          const line = source.slice(0, change.start).split("\n").length;
+          list.append(
+            el(
+              "p",
+              change.file +
+                " · line " +
+                line +
+                " · " +
+                source.slice(change.start, change.end) +
+                " → " +
+                change.text,
+              "hint",
+            ),
+          );
+        }
+        modal(
+          "Review ID rename",
+          list,
+          el(
+            "p",
+            "Review custom scripts, attribute selectors, embedded styles and external links separately. The listed source ranges will change together.",
+            "hint",
+          ),
+          btn(
+            "Apply rename",
+            safe(() => {
+              if (pagePath !== path)
+                throw Error("The active page changed. Review again.");
+              commit(plan.files, name, base);
+              multiple = new Set([name]);
+              $("modal").close();
+              renderLeft();
+            }),
+            "primary",
+          ),
+        );
+      }),
+      "primary",
+    ),
+  );
+}
 function confirmDelete() {
   const id = selected;
   if (!id) return;
-  const refs = edges(ix).filter((r) => r.to === id && r.kind !== "contains");
+  if (ix.issues.length)
+    return notify("Resolve the source conflict before deleting.");
+  const refs = deletionImpact(ix, id);
+  if (refs.length) {
+    modal(
+      "Object is referenced",
+      el(
+        "p",
+        "Disconnect these references before deleting the selected subtree.",
+        "hint",
+      ),
+      ...refs.map((r) =>
+        btn(
+          r.kind + " · " + r.file,
+          () => {
+            $("modal").close();
+            setFile(r.file, r.at);
+          },
+          "outline",
+        ),
+      ),
+    );
+    return;
+  }
   modal(
     "Delete " + id + "?",
     el(
       "p",
-      refs.length +
-        " source relationship(s) refer to this object. Review references in Graph.",
+      "Delete this subtree from the active page? Review custom code and links that may depend on it.",
       "hint",
     ),
     btn(
       "Delete object",
       safe(() => {
-        commit(remove(files(), id, pagePath), "");
+        commit(deleteObject(files(), id, pagePath), "");
         $("modal").close();
       }),
       "primary",
@@ -1334,7 +1420,7 @@ window.addEventListener("message", (e) => {
   if (e.source !== previewFrame?.contentWindow || !$("modal").open) return;
   if (typeof e.data?.formaPage === "string") {
     const path = e.data.formaPage.replace(/^\.\//, "");
-    if (Object.hasOwn(files(), path) && path.endsWith(".html")) {
+    if (Object.hasOwn(files(), path) && path.toLowerCase().endsWith(".html")) {
       preview(path);
     } else
       notify(
