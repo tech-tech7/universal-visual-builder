@@ -1,1 +1,41 @@
-# universal-visual-builder
+# Universal Visual Application Builder
+
+Forma Studio is the first web release of the Universal Visual Application Builder. Start with a blank artboard, draw an interface, attach a workflow and export the resulting app as ordinary source files.
+
+## Run locally
+
+Use Node.js 22.12 or newer. Run `npm ci` and `npm run dev`. Run `npm run build` for a static distribution in `dist/`. To publish on GitHub Pages, run `npm run build:pages`, commit the updated `docs/` directory and configure Pages to serve that directory from main.
+
+## Build your first interaction
+
+1. Choose Button in Insert and drag a rectangle on the artboard. Click the Text tool and draw a text object beside it.
+2. Select Logic. Choose the button as the event source, click as the event, the text object as the target and counter as the action. Set the increment to one and add the workflow.
+3. Open Preview and click the button. The text displays the updated count.
+4. Open Split, select an object and edit its HTML, stylesheet or workflow source. Invalid syntax and duplicate IDs produce diagnostics. Correct the draft in source or use Undo to return to the previous version.
+5. Choose Export. Unzip the project and open index.html or serve the directory with a static server. Import ZIP reopens a compatible project.
+
+## Editing
+
+- Click a palette tool and then click or drag on the artboard. Shift-click in Layers to select a group. Drag selected objects to move them. Alt-drag to resize or enter precise dimensions, rotation and spacing in Inspector.
+- Use Pan and zoom to move around the artboard. Fit restores its position and scale. Desktop, tablet and mobile controls change its width. Grid and snapping are available with the page selected.
+- Move objects into a container and use flex or grid. Add a breakpoint override to change a property below a chosen viewport width. Direct CSS edits allow arbitrary media queries.
+- Convert an object or container into a component. Insert another instance from Components. Edit the definition through Layers or HTML. An instance can override leaf text through the inspector.
+- Inspect static edges in Graph and jump to their source. Edit custom scripts in CodeMirror, with syntax highlighting, completion, search and replace. Format is an explicit source transaction.
+- Add pages from the page inspector and connect them with Link elements. The Files view opens project files. Preview supports navigation between local HTML pages.
+- Project autosave uses this browser's local storage. Export a ZIP to move projects between devices. Undo and redo retain up to 100 in-session project transactions. Each tab detects concurrent saves.
+
+## Targets and boundaries
+
+Website and web application projects use standalone HTML, CSS and JavaScript. PWA adds a web manifest, icon and offline service worker for the initial shell. Serve it over HTTPS or localhost and update the cache list for additional pages. Mobile exports include a Capacitor configuration, npm dependencies and a script to prepare the web directory. Native builds require the platform SDK and device testing.
+
+The design view projects supported elements, text and CSS into a script-disabled document. Full application code runs in a separate sandboxed preview. Network requests, external navigation and origin-bound storage are restricted inside preview. Exported applications run under the hosting site's normal browser policies. Keep credentials on a backend.
+
+The visual model edits uniquely identified elements with explicit source ranges. Unidentified elements render where supported and can be given IDs in HTML. Visual text changes require leaf content. Complex selectors, computed JavaScript, arbitrary event handlers and imported third-party components remain source-editable. Workflow controls understand literal configuration for click, input, change, pointer entry and double-click events, numeric state updates, positive-value conditions, text, color and visibility. Additional logic can be written in JavaScript. The dependency view covers containment, simple ID selectors, component instances, literal ID lookups and supported workflows. Dynamic dependencies require runtime inspection.
+
+ZIP import supports flat text-based projects up to 8 MB compressed and 16 MB expanded. Reference media by URL. Binary assets, nested packages, framework source transforms and arbitrary third-party bundler projects need additional import adapters. Component duplication copies markup and supported ID styles. Review external references and behavior after duplicating or deleting an object.
+
+## Roadmap and validation
+
+The architecture and staged verification plan are in [ARCHITECTURE.md](ARCHITECTURE.md). Advanced graph programming, general JavaScript reverse compilation, backend authentication and database connectors, provider-hosted AI, GitHub OAuth inside the builder, device packaging, vector pen editing and a breakpoint debugger are future milestones. The current static site can be hosted independently and exported projects can be versioned in any Git service.
+
+Run `npm test` for source, program, component, responsive and archive checks. Run `npm run build && npm run test:browser` with Chromium installed. Set `CHROMIUM_PATH` to its executable when needed. The browser test exercises the real editor, preview, autosave, import and independent exported application.

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f6f5fa" />
+    <title>Forma Studio · Visual application builder</title>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <b class="mark"><i></i><i></i><i></i></b>Forma <span>Studio</span>
+      </div>
+      <div class="project-path">
+        <span>Workspace</span><i>/</i
+        ><button id="projectName" title="Project menu">Untitled project</button>
+      </div>
+      <div class="actions">
+        <button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"></button
+        ><button id="redo" title="Redo" aria-label="Redo"></button><i></i
+        ><button id="run" class="outline"></button
+        ><button id="export" class="primary"></button>
+      </div>
+    </header>
+    <nav>
+      <div class="workspace-label">APPLICATION BUILDER</div>
+      <div id="modes"></div>
+      <span id="saveState" role="status">Saved locally</span>
+    </nav>
+    <main>
+      <aside id="left">
+        <div class="panel-title">
+          Workspace<button id="leftHide" aria-label="Collapse left panel">
+            ‹
+          </button>
+        </div>
+        <div id="leftTabs"></div>
+        <div id="leftBody"></div>
+        <div class="side-foot">
+          <button id="newProject">＋ New project</button
+          ><button id="openFile">Import ZIP</button>
+        </div>
+      </aside>
+      <section id="center">
+        <div class="canvas-bar">
+          <strong id="surfaceTitle">Canvas</strong>
+          <div class="devices" id="devices"></div>
+          <div class="zoom">
+            <button id="minus" aria-label="Zoom out">−</button
+            ><button id="zoom" title="Fit canvas">Fit</button
+            ><button id="plus" aria-label="Zoom in">+</button>
+          </div>
+        </div>
+        <div id="stage">
+          <div id="boardBox">
+            <div class="board-label">
+              <span>◇ &nbsp; Artboard</span><span id="dims"></span>
+            </div>
+            <div id="paper">
+              <iframe
+                id="canvas"
+                title="Design canvas"
+                sandbox="allow-same-origin"
+              ></iframe>
+            </div>
+          </div>
+        </div>
+        <div id="toolDock"></div>
+        <div id="special" hidden></div>
+        <div id="sourcePanel" hidden>
+          <div id="fileTabs"></div>
+          <div id="editor"></div>
+        </div>
+        <div id="statusbar">
+          <span id="status">Select a tool to draw</span
+          ><button id="split">〈/〉 Source</button>
+        </div>
+      </section>
+      <aside id="right">
+        <div class="panel-title">
+          Inspector<button id="rightHide" aria-label="Collapse inspector">
+            ›
+          </button>
+        </div>
+        <div id="inspector"></div>
+      </aside>
+    </main>
+    <div id="toast" role="status" hidden></div>
+    <dialog id="modal">
+      <form method="dialog">
+        <button aria-label="Close dialog" class="close">×</button>
+      </form>
+      <div id="modalContent"></div>
+    </dialog>
+    <input type="file" accept=".zip" id="fileInput" hidden />
+    <script type="module" src="./src/studio.js"></script>
+  </body>
+</html>

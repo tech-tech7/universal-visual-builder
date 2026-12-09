@@ -1,0 +1,1408 @@
+import "./studio.css";
+import { breakpointStyle } from "./responsive.js";
+import { formatFile } from "./format.js";
+import {
+  HTML,
+  CSS,
+  JS,
+  analyze,
+  changeText,
+  setStyles,
+  remove,
+  moveInto,
+  insertHtml,
+  nodeSource,
+  uniqueId,
+  patch,
+} from "./source.js";
+import {
+  createProject,
+  History,
+  archive,
+  openArchive,
+  validate,
+} from "./project.js";
+import {
+  addFlow,
+  readFlows,
+  component,
+  instantiate,
+  edges,
+} from "./program.js";
+import runtime from "./runtime.js?raw";
+import { tools, attribute, addObject, duplicate } from "./objects.js";
+import { paint, designDocument, previewDocument } from "./frames.js";
+import { sourceEditor } from "./editor.js";
+import {
+  $,
+  el,
+  btn,
+  section,
+  input,
+  select,
+  row,
+  choices,
+  modal,
+  download,
+  icon,
+} from "./ui.js";
+
+const storageKey = "forma-studio-project-v1";
+let loadError = "";
+function restore() {
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (raw) return validate(JSON.parse(raw));
+  } catch (e) {
+    loadError =
+      "Saved project could not be opened. Automatic saving is paused until you create or import a project.";
+  }
+  return createProject("Untitled project", "Website", runtime);
+}
+let history = new History(restore()),
+  ix = analyze(history.current.files),
+  selected = "",
+  multiple = new Set(),
+  tool = "Select",
+  mode = "Design",
+  tab = "Insert",
+  file = HTML;
+let viewport = 960,
+  factor = 1,
+  scale = 1,
+  grid = true,
+  snap = true,
+  message = "",
+  leftWidth = 216,
+  rightWidth = 246,
+  drag = null,
+  toastTimer,
+  previewFrame;
+let pagePath = HTML,
+  panX = 0,
+  panY = 0;
+const rawFiles = () => history.current.files;
+const files = () =>
+  pagePath === HTML
+    ? rawFiles()
+    : { ...rawFiles(), [HTML]: rawFiles()[pagePath] };
+const object = () => ix.objects.get(selected);
+const safe =
+  (fn) =>
+  (...args) => {
+    try {
+      return fn(...args);
+    } catch (e) {
+      notify(e.message);
+    }
+  };
+function notify(text) {
+  const n = $("toast");
+  n.textContent = text;
+  n.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (n.hidden = true), 5000);
+}
+function persist() {
+  try {
+    if (loadError) throw Error(loadError);
+    localStorage.setItem(storageKey, JSON.stringify(history.current));
+    $("saveState").textContent = "Saved locally";
+  } catch {
+    $("saveState").textContent = "Unsaved · export ZIP";
+  }
+}
+function commit(next, id = selected) {
+  const stored =
+    pagePath === HTML
+      ? next
+      : { ...next, [pagePath]: next[HTML], [HTML]: rawFiles()[HTML] };
+  history.commit({ ...history.current, files: stored });
+  selected = id;
+  refresh();
+}
+function refresh() {
+  if (!Object.hasOwn(rawFiles(), pagePath)) pagePath = HTML;
+  ix = analyze(files());
+  if (!ix.objects.has(selected)) selected = "";
+  multiple = new Set([...multiple].filter((id) => ix.objects.has(id)));
+  persist();
+  render();
+}
+function runAction(fn) {
+  return safe(() => {
+    const result = fn();
+    if (result?.files) {
+      multiple = new Set([result.id]);
+      commit(result.files, result.id);
+    } else if (result) commit(result);
+  });
+}
+function setMode(m) {
+  mode = m;
+  render();
+  if (m === "Code") editor.focus();
+}
+function setFile(path, offset) {
+  file = path;
+  if (path.endsWith(".html")) {
+    pagePath = path;
+    ix = analyze(files());
+    selected = "";
+  }
+  if (!["Code", "Split"].includes(mode)) mode = "Split";
+  render();
+  if (offset != null) editor.highlight(offset, offset);
+}
+function pick(id, extend = false, highlight = true) {
+  if (!extend) multiple.clear();
+  else if (selected) multiple.add(selected);
+  selected = id;
+  if (id) multiple.add(id);
+  else multiple.clear();
+  render();
+  if (highlight && id && ["Split", "Code"].includes(mode)) {
+    const o = object();
+    if (!o) return;
+    if (file === CSS && ix.styles.has(id)) {
+      const r = ix.styles.get(id)[0];
+      editor.highlight(r.source.start.offset, r.source.end.offset);
+    } else {
+      file = pagePath;
+      renderCode();
+      editor.highlight(o.loc.startTag.startOffset, o.loc.startTag.endOffset);
+    }
+  }
+}
+const editor = sourceEditor(
+  $("editor"),
+  (path, text) => {
+    history.commit({
+      ...history.current,
+      files: { ...rawFiles(), [path]: text },
+    });
+    refresh();
+  },
+  (path, at) => {
+    let match;
+    if (path === pagePath)
+      for (const o of ix.objects.values())
+        if (o.loc.startOffset <= at && at < o.loc.endOffset) match = o.id;
+    if (path === CSS)
+      for (const [id, rules] of ix.styles)
+        if (
+          rules.some(
+            (r) => r.source.start.offset <= at && at < r.source.end.offset,
+          )
+        )
+          match = id;
+    if (path === JS)
+      try {
+        match = readFlows(ix).entries.find((e) => e.start <= at && e.end >= at)
+          ?.flow.source;
+      } catch {}
+    if (match && match !== selected) pick(match, false, false);
+  },
+);
+function status() {
+  $("status").textContent = ix.issues.length
+    ? "Source needs attention · " + ix.issues[0]
+    : message ||
+      (selected
+        ? "Selected · " + selected
+        : tool === "Select"
+          ? "Select an object or choose a drawing tool"
+          : "Drag on the artboard to draw " + tool.toLowerCase());
+}
+function renderCode() {
+  if (!Object.hasOwn(files(), file)) file = HTML;
+  $("fileTabs").replaceChildren(
+    ...Object.keys(files()).map((path) =>
+      btn(path, () => setFile(path), path === file ? "active" : ""),
+    ),
+  );
+  const format = btn(
+    "Format",
+    async () => {
+      const path = file,
+        original = rawFiles()[path];
+      try {
+        const formatted = await formatFile(path, original);
+        if (rawFiles()[path] !== original)
+          throw Error("Source changed while formatting. Retry.");
+        history.commit({
+          ...history.current,
+          files: { ...rawFiles(), [path]: formatted },
+        });
+        refresh();
+      } catch (e) {
+        notify(e.message);
+      }
+    },
+    "format-action",
+  );
+  $("fileTabs").append(format);
+  editor.open(file, rawFiles()[file]);
+}
+function render() {
+  const visual = mode === "Design" || mode === "Split",
+    code = mode === "Code" || mode === "Split";
+  $("center").classList.toggle("split", mode === "Split");
+  $("stage").hidden = !visual;
+  $("toolDock").hidden = !visual;
+  $("sourcePanel").hidden = !code;
+  $("special").hidden = visual || code;
+  $("surfaceTitle").textContent = visual
+    ? "Design canvas"
+    : mode === "Code"
+      ? "Source files"
+      : mode === "Logic"
+        ? "Workflow editor"
+        : "Dependency explorer";
+  $("devices").hidden = !visual;
+  $("zoom").parentElement.hidden = !visual;
+  $("projectName").textContent = history.current.name + " ▾";
+  $("undo").disabled = !history.past.length;
+  $("redo").disabled = !history.future.length;
+  $("modes").replaceChildren(
+    ...["Design", "Code", "Split", "Logic", "Graph"].map((m) =>
+      btn(
+        m,
+        () => setMode(m),
+        m === mode ? "active" : "",
+        m === "Split" ? "container" : m,
+      ),
+    ),
+  );
+  renderLeft();
+  renderInspector();
+  renderDock();
+  if (code) renderCode();
+  if (visual) {
+    sizeBoard();
+    paint($("canvas"), ix, files(), selected);
+    wireCanvas();
+  }
+  if (loadError) message = loadError;
+  if (mode === "Logic") renderLogic();
+  if (mode === "Graph") renderGraph();
+  status();
+}
+function pickTool(k) {
+  tool = k;
+  message = "";
+  if (!["Design", "Split"].includes(mode)) mode = "Design";
+  render();
+}
+function renderDock() {
+  $("toolDock").replaceChildren(
+    ...["Select", "Pan", "Rectangle", "Ellipse", "Text", "Container"].map(
+      (k) => {
+        const b = btn(
+          "",
+          () => pickTool(k),
+          tool === k ? "active" : "",
+          k === "Select" ? "pointer" : k === "Pan" ? "move" : k,
+        );
+        b.title = k;
+        b.setAttribute("aria-label", k + " tool");
+        return b;
+      },
+    ),
+  );
+}
+function renderLeft() {
+  $("leftTabs").replaceChildren(
+    ...["Insert", "Layers", "Files"].map((t) =>
+      btn(
+        t,
+        () => {
+          tab = t;
+          renderLeft();
+        },
+        tab === t ? "active" : "",
+      ),
+    ),
+  );
+  const panel = $("leftBody");
+  panel.replaceChildren();
+  if (tab === "Insert") {
+    for (const [group, kinds] of [
+      ["Shapes", ["Rectangle", "Ellipse", "Line", "Polygon", "Vector"]],
+      [
+        "Elements",
+        [
+          "Text",
+          "Button",
+          "Image",
+          "Input",
+          "Video",
+          "Form",
+          "Container",
+          "Link",
+        ],
+      ],
+    ]) {
+      const palette = el("div", null, "palette");
+      for (const k of kinds) {
+        const b = btn(k, () => pickTool(k), tool === k ? "active" : "", k);
+        b.draggable = true;
+        b.ondragstart = (e) => e.dataTransfer.setData("text/x-forma-tool", k);
+        palette.append(b);
+      }
+      panel.append(section(group, palette));
+    }
+    const lib = el("div", null, "stack");
+    for (const name of ix.templates.keys())
+      lib.append(
+        btn(
+          name,
+          runAction(() => instantiate(files(), name)),
+          "",
+          "box",
+        ),
+      );
+    panel.append(
+      section(
+        "Components",
+        lib.childElementCount
+          ? lib
+          : el(
+              "p",
+              "Convert a selected object into a reusable component.",
+              "hint",
+            ),
+      ),
+    );
+  } else if (tab === "Files")
+    panel.append(
+      section(
+        "Project files",
+        ...Object.keys(files()).map((path) =>
+          btn(path, () => setFile(path), "list-item", "file"),
+        ),
+      ),
+    );
+  else {
+    const list = el("div", null, "stack");
+    for (const o of ix.objects.values()) {
+      const b = btn(
+        o.id,
+        (e) => pick(o.id, e.shiftKey),
+        multiple.has(o.id) ? "active" : "",
+        o.tag === "template" ? "box" : "layers",
+      );
+      let depth = 0;
+      for (let p = o.parent; p; p = ix.objects.get(p)?.parent) depth++;
+      b.style.paddingLeft = 6 + Math.min(5, depth) * 9 + "px";
+      list.append(b);
+    }
+    panel.append(
+      section(
+        "Object hierarchy",
+        list.childElementCount
+          ? list
+          : el("p", "Your objects appear here as you draw.", "hint"),
+      ),
+    );
+  }
+}
+function cssField(label, prop, fallback = "") {
+  const rules = ix.styles.get(selected) || [],
+    value =
+      rules
+        .at(-1)
+        ?.nodes?.filter((n) => n.prop === prop)
+        .at(-1)?.value ?? fallback;
+  return input(
+    label,
+    value,
+    safe((v) => commit(setStyles(files(), selected, { [prop]: v }))),
+  );
+}
+function toggle(label, on, fn) {
+  const b = btn((on ? "✓  " : "") + label, fn, on ? "active" : "");
+  b.setAttribute("aria-pressed", String(on));
+  return b;
+}
+function renderInspector() {
+  const panel = $("inspector");
+  panel.replaceChildren();
+  if (ix.issues.length) {
+    panel.append(
+      section(
+        "Resolve source conflict",
+        el("p", ix.issues.join("\n"), "warn"),
+        btn("Edit source", () => setMode("Code"), "outline"),
+        btn("Undo change", undo, "outline"),
+      ),
+    );
+    return;
+  }
+  const o = object();
+  if (!o) {
+    const title = el("div", null, "object-title");
+    title.innerHTML = icon("file", 22);
+    title.append(" Page");
+    panel.append(
+      section(
+        "Selection",
+        title,
+        el(
+          "p",
+          "Select an object to inspect its properties and interactions.",
+          "hint",
+        ),
+      ),
+      section(
+        "Artboard",
+        select(
+          "Viewport",
+          [
+            [960, "Desktop"],
+            [768, "Tablet"],
+            [390, "Mobile"],
+          ],
+          viewport,
+          (v) => setViewport(+v),
+        ),
+        row(
+          input(
+            "Width",
+            viewport,
+            (v) => setViewport(Math.max(240, Math.min(2400, Number(v) || 960))),
+            "number",
+          ),
+          input(
+            "Height",
+            boardHeight,
+            (v) => {
+              boardHeight = Math.max(240, Math.min(3000, Number(v) || 640));
+              render();
+            },
+            "number",
+          ),
+        ),
+      ),
+      section(
+        "Canvas",
+        row(
+          toggle("Grid", grid, () => {
+            grid = !grid;
+            render();
+          }),
+          toggle("Snap · 8px", snap, () => {
+            snap = !snap;
+            render();
+          }),
+        ),
+      ),
+      section(
+        "Project",
+        el("div", history.current.type, "mono"),
+        select(
+          "Active page",
+          choices(Object.keys(rawFiles()).filter((k) => k.endsWith(".html"))),
+          pagePath,
+          (v) => {
+            pagePath = v;
+            selected = "";
+            file = v;
+            refresh();
+          },
+        ),
+        btn("Add page", pageDialog, "list-item", "file"),
+        btn("Project settings", projectMenu, "list-item", "settings"),
+      ),
+    );
+    return;
+  }
+  const toolbar = el("div", null, "chips");
+  toolbar.append(
+    btn(
+      "Duplicate",
+      runAction(() => duplicate(files(), selected)),
+    ),
+    btn("Delete", confirmDelete),
+    btn(
+      o.attrs["data-locked"] === "true" ? "Unlock" : "Lock",
+      runAction(() =>
+        attribute(
+          files(),
+          selected,
+          "data-locked",
+          String(o.attrs["data-locked"] !== "true"),
+        ),
+      ),
+    ),
+  );
+  panel.append(
+    section(o.tag.toUpperCase(), el("div", o.id, "object-title"), toolbar),
+  );
+  if (o.tag === "template") {
+    panel.append(
+      section(
+        "Definition",
+        btn(
+          "Add instance",
+          runAction(() => instantiate(files(), o.id)),
+          "outline",
+        ),
+      ),
+    );
+    return;
+  }
+  const canText =
+    o.loc.endTag && !o.node.childNodes.some((c) => c.nodeName !== "#text");
+  const content = [];
+  if (o.attrs["data-instance"])
+    content.push(
+      input(
+        "Instance text override",
+        o.attrs["data-text"],
+        safe((v) => commit(attribute(files(), selected, "data-text", v))),
+      ),
+    );
+  else if (canText)
+    content.push(
+      input(
+        "Text",
+        o.node.childNodes.map((c) => c.value).join(""),
+        safe((v) => commit(changeText(files(), selected, v))),
+      ),
+    );
+  if (["img", "video"].includes(o.tag))
+    content.push(
+      input(
+        "Source URL",
+        o.attrs.src,
+        safe((v) => commit(attribute(files(), selected, "src", v))),
+      ),
+    );
+  if (o.tag === "a")
+    content.push(
+      input(
+        "Destination",
+        o.attrs.href,
+        safe((v) => commit(attribute(files(), selected, "href", v))),
+      ),
+    );
+  if (o.tag === "input")
+    content.push(
+      input(
+        "Placeholder",
+        o.attrs.placeholder,
+        safe((v) => commit(attribute(files(), selected, "placeholder", v))),
+      ),
+    );
+  if (content.length) panel.append(section("Content", ...content));
+  panel.append(
+    section(
+      "Transform",
+      row(cssField("X", "left"), cssField("Y", "top")),
+      row(cssField("Width", "width"), cssField("Height", "height")),
+      row(
+        cssField("Rotate", "rotate", "0deg"),
+        cssField("Opacity", "opacity", "1"),
+      ),
+    ),
+    section(
+      "Appearance",
+      cssField("Fill / gradient", "background"),
+      row(cssField("Text color", "color"), cssField("Radius", "border-radius")),
+      cssField("Border", "border"),
+      cssField("Shadow", "box-shadow"),
+      row(cssField("Font size", "font-size"), cssField("Padding", "padding")),
+    ),
+    section(
+      "Layout",
+      select(
+        "Display",
+        choices(["block", "flex", "grid", "inline-block"]),
+        ix.styles
+          .get(selected)
+          ?.at(-1)
+          ?.nodes?.find((n) => n.prop === "display")?.value || "block",
+        safe((v) => commit(setStyles(files(), selected, { display: v }))),
+      ),
+      cssField("Grid columns", "grid-template-columns"),
+      row(cssField("Gap", "gap"), cssField("Alignment", "align-items")),
+      btn("Move into container", moveDialog, "outline"),
+    ),
+    section(
+      "Responsive",
+      btn("Breakpoint override", breakpointDialog, "outline"),
+      btn("Edit attributes", attributeDialog, "outline"),
+    ),
+    section(
+      "Object",
+      btn(
+        "Create component",
+        runAction(() => component(files(), selected)),
+        "list-item",
+        "box",
+      ),
+      btn("Group selected", groupSelection, "list-item", "layers"),
+      btn("Add interaction", () => setMode("Logic"), "list-item", "logic"),
+      btn("Inspect dependencies", () => setMode("Graph"), "list-item", "graph"),
+    ),
+  );
+}
+function pageDialog() {
+  let path = "page-2.html";
+  modal(
+    "Add a page",
+    input("Filename", path, (v) => (path = v.trim())),
+    btn(
+      "Create page",
+      safe(() => {
+        if (
+          !/^[a-z0-9_-]+\.html$/i.test(path) ||
+          Object.hasOwn(rawFiles(), path)
+        )
+          throw Error("Choose an unused HTML filename.");
+        const blank = createProject(path.slice(0, -5), "Website", runtime);
+        history.commit({
+          ...history.current,
+          files: { ...rawFiles(), [path]: blank.files[HTML] },
+        });
+        pagePath = file = path;
+        selected = "";
+        mode = "Design";
+        $("modal").close();
+        refresh();
+      }),
+      "primary",
+    ),
+  );
+}
+function breakpointDialog() {
+  let width = 600,
+    prop = "width",
+    value = "100%";
+  modal(
+    "Responsive override",
+    input(
+      "Maximum viewport width",
+      width,
+      (v) => (width = Number(v)),
+      "number",
+    ),
+    select(
+      "CSS property",
+      choices([
+        "width",
+        "height",
+        "display",
+        "grid-template-columns",
+        "flex-direction",
+        "font-size",
+        "left",
+        "top",
+      ]),
+      prop,
+      (v) => (prop = v),
+    ),
+    input("CSS value", value, (v) => (value = v)),
+    btn(
+      "Apply override",
+      safe(() => {
+        commit(breakpointStyle(files(), selected, width, prop, value));
+        $("modal").close();
+      }),
+      "primary",
+    ),
+  );
+}
+function attributeDialog() {
+  let key = "title",
+    value = object().attrs.title || "";
+  modal(
+    "HTML attribute",
+    input("Name", key, (v) => (key = v.trim().toLowerCase())),
+    input("Value", value, (v) => (value = v)),
+    btn(
+      "Apply attribute",
+      safe(() => {
+        if (key === "id")
+          throw Error("Change identity and its references in source.");
+        commit(attribute(files(), selected, key, value));
+        $("modal").close();
+      }),
+      "primary",
+    ),
+  );
+}
+function moveDialog() {
+  const o = object();
+  if (!o) return;
+  const list = el("div", null, "stack");
+  for (const dest of [{ id: "", tag: "body" }, ...ix.objects.values()]) {
+    if (
+      dest.id === selected ||
+      (dest.id &&
+        (!dest.loc.endTag ||
+          (dest.loc.startOffset >= o.loc.startOffset &&
+            dest.loc.endOffset <= o.loc.endOffset)))
+    )
+      continue;
+    list.append(
+      btn(
+        dest.id || "Artboard",
+        safe(() => {
+          const f = moveInto(files(), selected, dest.id);
+          commit(
+            setStyles(f, selected, {
+              position: dest.id ? "relative" : "absolute",
+              left: "0px",
+              top: "0px",
+            }),
+          );
+          $("modal").close();
+        }),
+        "outline",
+      ),
+    );
+  }
+  modal("Move " + o.id, list);
+}
+function groupSelection() {
+  safe(() => {
+    const members = [...multiple].filter((id) => {
+      for (let p = ix.objects.get(id)?.parent; p; p = ix.objects.get(p)?.parent)
+        if (multiple.has(p)) return false;
+      return true;
+    });
+    if (!members.length)
+      throw Error("Select objects in Layers. Shift-click to select several.");
+    const parent = ix.objects.get(members[0]).parent;
+    if (members.some((id) => ix.objects.get(id).parent !== parent))
+      throw Error("Group objects under the same parent.");
+    let { id, files: next } = addObject(
+      files(),
+      "Container",
+      { x: 32, y: 32 },
+      parent,
+    );
+    for (const key of members) {
+      next = moveInto(next, key, id);
+      next = setStyles(next, key, {
+        position: "relative",
+        left: "0px",
+        top: "0px",
+      });
+    }
+    multiple.clear();
+    commit(next, id);
+  })();
+}
+function confirmDelete() {
+  const id = selected;
+  if (!id) return;
+  const refs = edges(ix).filter((r) => r.to === id && r.kind !== "contains");
+  modal(
+    "Delete " + id + "?",
+    el(
+      "p",
+      refs.length +
+        " source relationship(s) refer to this object. Review references in Graph.",
+      "hint",
+    ),
+    btn(
+      "Delete object",
+      safe(() => {
+        commit(remove(files(), id), "");
+        $("modal").close();
+      }),
+      "primary",
+    ),
+  );
+}
+let boardHeight = 640;
+function setViewport(v) {
+  viewport = v;
+  factor = 1;
+  render();
+}
+function sizeBoard() {
+  const stage = $("stage");
+  if (stage.hidden) return;
+  scale =
+    Math.min(1, Math.max(0.12, (stage.clientWidth - 68) / viewport)) * factor;
+  const iframe = $("canvas"),
+    box = $("boardBox");
+  box.style.transform = "translate(" + panX + "px," + panY + "px)";
+  box.style.width = viewport * scale + "px";
+  box.style.height = boardHeight * scale + "px";
+  iframe.style.width = viewport + "px";
+  iframe.style.height = boardHeight + "px";
+  iframe.style.transform = "scale(" + scale + ")";
+  $("dims").textContent = viewport + " × " + boardHeight;
+  $("zoom").textContent = Math.round(scale * 100) + "%";
+  stage.style.backgroundImage = grid ? "" : "none";
+  $("devices").replaceChildren(
+    ...[
+      [960, "Desktop", "laptop"],
+      [768, "Tablet", "tablet"],
+      [390, "Mobile", "phone"],
+    ].map(([w, label, ico]) => {
+      const b = btn(
+        "",
+        () => setViewport(w),
+        viewport === w ? "active" : "",
+        ico,
+      );
+      b.title = label;
+      b.setAttribute("aria-label", label);
+      return b;
+    }),
+  );
+}
+const quant = (n) => (snap ? Math.round(n / 8) * 8 : Math.round(n));
+function wireCanvas() {
+  const doc = $("canvas").contentDocument;
+  if (!doc?.body) return;
+  doc.body.style.minHeight = boardHeight + "px";
+  doc.documentElement.style.cursor =
+    tool === "Select" ? "default" : tool === "Pan" ? "grab" : "crosshair";
+  doc.documentElement.style.touchAction = "none";
+  doc.onsubmit = (e) => e.preventDefault();
+  doc.ondragover = (e) => e.preventDefault();
+  doc.ondrop = safe((e) => {
+    e.preventDefault();
+    const k = e.dataTransfer.getData("text/x-forma-tool");
+    if (tools[k]) {
+      const r = addObject(files(), k, {
+        x: quant(e.clientX),
+        y: quant(e.clientY),
+      });
+      commit(r.files, r.id);
+    }
+  });
+  doc.onpointerdown = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const hit = e.target.closest?.("[id]"),
+      id = hit?.id || "";
+    if (tool === "Pan") {
+      drag = {
+        kind: "pan",
+        startX: e.screenX,
+        startY: e.screenY,
+        x: panX,
+        y: panY,
+      };
+      doc.documentElement.setPointerCapture(e.pointerId);
+      return;
+    }
+    if (ix.issues.length) {
+      notify("Resolve the source conflict first.");
+      return;
+    }
+    if (tool === "Select") {
+      if (!id) {
+        pick("");
+        return;
+      }
+      const style = doc.defaultView.getComputedStyle(hit);
+      drag = {
+        kind: "move",
+        id,
+        startX: e.clientX,
+        startY: e.clientY,
+        x: parseFloat(style.left) || 0,
+        y: parseFloat(style.top) || 0,
+        w: hit.offsetWidth,
+        h: hit.offsetHeight,
+        resize: e.altKey,
+        locked: hit.dataset.locked === "true",
+        hit,
+        extend: e.shiftKey,
+      };
+    } else drag = { kind: "draw", startX: e.clientX, startY: e.clientY, tool };
+    doc.documentElement.setPointerCapture(e.pointerId);
+  };
+  doc.onpointermove = (e) => {
+    if (!drag) return;
+    const d = drag,
+      dx = e.clientX - d.startX,
+      dy = e.clientY - d.startY;
+    if (d.kind === "pan") {
+      panX = d.x + e.screenX - d.startX;
+      panY = d.y + e.screenY - d.startY;
+      sizeBoard();
+      return;
+    }
+    if (d.kind === "draw") {
+      if (!d.ghost) {
+        d.ghost = doc.createElement("div");
+        doc.body.append(d.ghost);
+      }
+      Object.assign(d.ghost.style, {
+        pointerEvents: "none",
+        position: "absolute",
+        left: Math.min(e.clientX, d.startX) + "px",
+        top: Math.min(e.clientY, d.startY) + "px",
+        width: Math.abs(dx) + "px",
+        height: Math.abs(dy) + "px",
+        border: "1px solid #7354cb",
+        background: "#7856cf24",
+      });
+    } else if (!d.locked) {
+      if (d.resize) {
+        d.hit.style.width = Math.max(8, d.w + dx) + "px";
+        d.hit.style.height = Math.max(8, d.h + dy) + "px";
+      } else d.hit.style.translate = dx + "px " + dy + "px";
+    }
+  };
+  doc.onpointercancel = () => {
+    drag = null;
+    render();
+  };
+  doc.onpointerup = (e) => {
+    const d = drag;
+    drag = null;
+    if (!d || d.kind === "pan") return;
+    const dx = e.clientX - d.startX,
+      dy = e.clientY - d.startY;
+    safe(() => {
+      if (d.kind === "draw") {
+        const box = {
+          x: quant(Math.min(e.clientX, d.startX)),
+          y: quant(Math.min(e.clientY, d.startY)),
+        };
+        if (Math.abs(dx) + Math.abs(dy) > 8) {
+          box.w = Math.max(4, quant(Math.abs(dx)));
+          box.h = Math.max(3, quant(Math.abs(dy)));
+        }
+        const r = addObject(files(), d.tool, box);
+        tool = "Select";
+        multiple = new Set([r.id]);
+        commit(r.files, r.id);
+      } else if (d.locked || Math.abs(dx) + Math.abs(dy) < 4)
+        pick(d.id, d.extend);
+      else {
+        const style = d.resize
+          ? {
+              width: Math.max(8, quant(d.w + dx)) + "px",
+              height: Math.max(8, quant(d.h + dy)) + "px",
+            }
+          : { left: quant(d.x + dx) + "px", top: quant(d.y + dy) + "px" };
+        if (
+          !d.resize &&
+          doc.defaultView.getComputedStyle(d.hit).position === "static"
+        )
+          style.position = "relative";
+        multiple = new Set([d.id]);
+        commit(setStyles(files(), d.id, style), d.id);
+      }
+    })();
+    d.ghost?.remove();
+    if (d.hit?.isConnected) paint($("canvas"), ix, files(), selected);
+  };
+}
+function renderLogic() {
+  const panel = $("special");
+  panel.replaceChildren(el("h2", "Visual workflows"));
+  let flows;
+  try {
+    flows = readFlows(ix);
+  } catch (e) {
+    panel.append(
+      el("p", e.message, "warn"),
+      btn("Edit JavaScript", () => setFile(JS), "outline"),
+    );
+    return;
+  }
+  const ids = [...ix.objects.keys()];
+  for (const { flow, start } of flows.entries) {
+    const line = el("div", null, "connection");
+    line.append(
+      btn(flow.source, () => pick(flow.source)),
+      el("span", flow.event + " → " + flow.action),
+      btn(flow.target, () => pick(flow.target)),
+      btn("Source", () => setFile(JS, start), "outline"),
+    );
+    panel.append(line);
+  }
+  if (!ids.length) {
+    panel.append(
+      el("p", "Draw an object to attach your first event.", "hint"),
+      btn("Open canvas", () => setMode("Design"), "outline"),
+    );
+    return;
+  }
+  const flow = {
+    source: selected || ids[0],
+    event: "click",
+    target: ids.at(-1),
+    action: "text",
+    value: "Hello",
+    variable: "counter",
+    initial: 0,
+    delta: 1,
+    condition: "always",
+  };
+  const sel = (label, key, values) =>
+    select(label, choices(values), flow[key], (v) => (flow[key] = v));
+  panel.append(
+    section(
+      "New workflow",
+      row(
+        sel("When object", "source", ids),
+        sel("Event", "event", [
+          "click",
+          "input",
+          "change",
+          "pointerenter",
+          "dblclick",
+        ]),
+      ),
+      row(
+        sel("Condition", "condition", ["always", "positive"]),
+        input("State variable", flow.variable, (v) => (flow.variable = v)),
+      ),
+      row(
+        input("Initial number", 0, (v) => (flow.initial = Number(v)), "number"),
+        input("Change by", 1, (v) => (flow.delta = Number(v)), "number"),
+      ),
+      row(
+        sel("Target object", "target", ids),
+        sel("Action", "action", ["text", "counter", "color", "toggle"]),
+      ),
+      input("Text or color value", flow.value, (v) => (flow.value = v)),
+      btn(
+        "Add workflow",
+        runAction(() => addFlow(files(), flow)),
+        "primary",
+        "logic",
+      ),
+    ),
+  );
+}
+function renderGraph() {
+  const p = $("special"),
+    all = edges(ix);
+  p.replaceChildren(el("h2", "Relationships"));
+  const ids = [...ix.objects.keys()];
+  p.append(
+    select(
+      "Explore from",
+      [["", "All relationships"], ...choices(ids)],
+      selected,
+      (id) => pick(id),
+    ),
+  );
+  let visible = all;
+  if (selected) {
+    const reach = (back) => {
+      const seen = new Set([selected]),
+        queue = [selected];
+      while (queue.length) {
+        const item = queue.pop();
+        for (const r of all) {
+          const a = back ? r.to : r.from,
+            b = back ? r.from : r.to;
+          if (a === item && !seen.has(b)) {
+            seen.add(b);
+            queue.push(b);
+          }
+        }
+      }
+      return seen;
+    };
+    const out = reach(false),
+      inc = reach(true);
+    visible = all.filter((r) => out.has(r.from) || inc.has(r.to));
+  }
+  const list = el("div");
+  for (const r of visible) {
+    const line = el("div", null, "connection"),
+      jump = (id) => (ix.objects.has(id) ? pick(id) : setFile(id));
+    line.append(
+      btn(r.from, () => jump(r.from)),
+      el("span", "── " + r.kind + " →"),
+      btn(r.to, () => jump(r.to)),
+      btn(
+        "View source",
+        () => setFile(r.file === HTML ? pagePath : r.file, r.at),
+        "outline",
+      ),
+    );
+    list.append(line);
+  }
+  p.append(
+    section(
+      "Static references",
+      visible.length
+        ? list
+        : el(
+            "p",
+            "Relationships appear as you add objects, CSS rules and workflows.",
+            "hint",
+          ),
+    ),
+  );
+}
+function undo() {
+  history.undo();
+  refresh();
+}
+function redo() {
+  history.redo();
+  refresh();
+}
+function newDialog() {
+  let name = "Untitled project",
+    type = "Website";
+  modal(
+    "New project",
+    input("Project name", name, (v) => (name = v.trim() || "Untitled project")),
+    select(
+      "Target",
+      choices(["Website", "Web application", "PWA", "Mobile application"]),
+      type,
+      (v) => (type = v),
+    ),
+    el(
+      "p",
+      "Create replaces the current local project. Export a ZIP to keep a separate copy.",
+      "hint",
+    ),
+    btn(
+      "Create blank project",
+      () => {
+        loadError = "";
+        history.commit(createProject(name, type, runtime));
+        selected = "";
+        multiple.clear();
+        mode = "Design";
+        tool = "Select";
+        file = pagePath = HTML;
+        tab = "Insert";
+        $("modal").close();
+        refresh();
+      },
+      "primary",
+    ),
+  );
+}
+function projectMenu() {
+  modal(
+    "Project settings",
+    input("Name", history.current.name, (v) => {
+      history.commit({
+        ...history.current,
+        name: v.trim() || "Untitled project",
+      });
+      refresh();
+    }),
+    btn("New project", newDialog, "outline"),
+    btn("Open ZIP", () => $("fileInput").click(), "outline"),
+    btn("Export project", exportProject, "primary"),
+  );
+}
+async function exportProject() {
+  try {
+    const data = await archive(history.current);
+    download(
+      (history.current.name || "project") + ".zip",
+      data,
+      "application/zip",
+    );
+    notify("Project ZIP exported.");
+  } catch (e) {
+    notify(e.message);
+  }
+}
+$("fileInput").onchange = async (e) => {
+  try {
+    const f = e.target.files[0];
+    if (!f) return;
+    const p = await openArchive(await f.arrayBuffer());
+    loadError = "";
+    history.commit(p);
+    selected = "";
+    multiple.clear();
+    file = pagePath = HTML;
+    mode = "Design";
+    $("modal").close();
+    refresh();
+    notify("Project opened.");
+  } catch (error) {
+    notify(error.message);
+  } finally {
+    e.target.value = "";
+  }
+};
+function preview() {
+  const frame = el("iframe");
+  frame.title = "Running application";
+  frame.setAttribute("sandbox", "allow-scripts");
+  previewFrame = frame;
+  const doc = new DOMParser().parseFromString(
+    previewDocument(files()),
+    "text/html",
+  );
+  const logger = doc.createElement("script");
+  logger.textContent =
+    "for(const k of ['log','warn','error']){const f=console[k];console[k]=(...args)=>{parent.postMessage({formaLog:k+' · '+args.map(String).join(' ')},'*');f.apply(console,args)}};window.addEventListener('error',e=>parent.postMessage({formaLog:e.message},'*'));";
+  doc.head.querySelector("meta[http-equiv]").after(logger);
+  const logs = el("div", null, "console");
+  logs.id = "console";
+  const nav = doc.createElement("script");
+  nav.textContent =
+    "document.addEventListener('click',e=>{const a=e.target.closest?.('a[href]');if(!a)return;const path=a.getAttribute('href');if(path.startsWith('#'))return;e.preventDefault();parent.postMessage({formaPage:path},'*')});";
+  doc.body.append(nav);
+  frame.srcdoc = "<!doctype html>" + doc.documentElement.outerHTML;
+  modal("Live preview", frame, logs);
+}
+window.addEventListener("message", (e) => {
+  if (e.source !== previewFrame?.contentWindow || !$("modal").open) return;
+  if (typeof e.data?.formaPage === "string") {
+    const path = e.data.formaPage.replace(/^\.\//, "");
+    if (Object.hasOwn(rawFiles(), path) && path.endsWith(".html")) {
+      const before = pagePath;
+      pagePath = path;
+      preview();
+      pagePath = before;
+    } else
+      notify(
+        "Preview supports local project pages. External links run in exported apps.",
+      );
+  }
+  if (typeof e.data?.formaLog === "string") {
+    const panel = $("console");
+    if (panel && panel.childElementCount < 100)
+      panel.append(el("p", e.data.formaLog.slice(0, 1000)));
+  }
+});
+window.addEventListener("storage", (e) => {
+  if (e.key !== storageKey || !e.newValue) return;
+  loadError = "Another tab saved this project. Choose which version to keep.";
+  const recover = safe(() => {
+    const other = validate(JSON.parse(localStorage.getItem(storageKey)));
+    history.commit(other);
+    loadError = "";
+    $("modal").close();
+    refresh();
+  });
+  modal(
+    "Project changed in another tab",
+    el("p", loadError, "hint"),
+    btn("Open saved version", recover, "outline"),
+    btn(
+      "Keep this version",
+      () => {
+        loadError = "";
+        $("modal").close();
+        refresh();
+      },
+      "primary",
+    ),
+  );
+});
+function setup() {
+  $("undo").innerHTML = icon("undo");
+  $("redo").innerHTML = icon("redo");
+  $("run").innerHTML = icon("play") + " Preview";
+  $("export").innerHTML = icon("export") + " Export";
+  $("undo").onclick = undo;
+  $("redo").onclick = redo;
+  $("run").onclick = preview;
+  $("export").onclick = exportProject;
+  $("newProject").onclick = newDialog;
+  $("projectName").onclick = projectMenu;
+  $("openFile").onclick = () => $("fileInput").click();
+  $("minus").onclick = () => {
+    factor = Math.max(0.3, factor / 1.2);
+    sizeBoard();
+  };
+  $("plus").onclick = () => {
+    factor = Math.min(4, factor * 1.2);
+    sizeBoard();
+  };
+  $("zoom").onclick = () => {
+    factor = 1;
+    panX = panY = 0;
+    sizeBoard();
+  };
+  $("split").onclick = () => setMode(mode === "Split" ? "Design" : "Split");
+  for (const [id, width] of [
+    ["left", leftWidth],
+    ["right", rightWidth],
+  ]) {
+    const side = $(id);
+    const grip = el("div", null, "panel-grip " + id + "-grip");
+    grip.tabIndex = 0;
+    grip.setAttribute("role", "separator");
+    grip.setAttribute("aria-label", "Resize " + id + " panel");
+    grip.setAttribute("aria-orientation", "vertical");
+    const resize = (w) => {
+      if (!side.classList.contains("collapsed"))
+        document
+          .querySelector("main")
+          .style.setProperty("--" + id, Math.max(125, Math.min(420, w)) + "px");
+    };
+    grip.onkeydown = (e) => {
+      if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
+        e.preventDefault();
+        resize(
+          side.offsetWidth +
+            (e.key === "ArrowLeft" ? -8 : 8) * (id === "left" ? 1 : -1),
+        );
+      }
+    };
+    grip.onpointerdown = (e) => {
+      grip.setPointerCapture(e.pointerId);
+      const start = e.clientX,
+        initial = side.offsetWidth;
+      grip.onpointermove = (m) =>
+        resize(initial + (m.clientX - start) * (id === "left" ? 1 : -1));
+    };
+    grip.onlostpointercapture = () => {
+      grip.onpointermove = null;
+    };
+    side.append(grip);
+    $(id + "Hide").onclick = () => {
+      const collapsed = side.classList.toggle("collapsed");
+      document
+        .querySelector("main")
+        .style.setProperty("--" + id, (collapsed ? 28 : width) + "px");
+      $(id + "Hide").setAttribute(
+        "aria-label",
+        (collapsed ? "Expand " : "Collapse ") + id + " panel",
+      );
+      sizeBoard();
+    };
+    if (window.innerWidth < 720 && id === "right") $(id + "Hide").click();
+  }
+  $("canvas").onload = () => {
+    paint($("canvas"), ix, files(), selected);
+    wireCanvas();
+  };
+  $("canvas").srcdoc = designDocument;
+  new ResizeObserver(() => {
+    if (["Design", "Split"].includes(mode)) sizeBoard();
+  }).observe($("stage"));
+  window.addEventListener("keydown", (e) => {
+    if (
+      $("modal").open ||
+      e.target.closest("input,textarea,select,[contenteditable]")
+    )
+      return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      e.shiftKey ? redo() : undo();
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d" && selected) {
+      e.preventDefault();
+      runAction(() => duplicate(files(), selected))();
+    }
+    if (e.key === "Delete" && selected) confirmDelete();
+    if (e.key === "Escape") pickTool("Select");
+  });
+  render();
+  if (loadError) notify(loadError);
+}
+setup();

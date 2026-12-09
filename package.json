@@ -1,0 +1,32 @@
+{
+  "name": "universal-visual-builder",
+  "version": "1.0.0",
+  "description": "Visual web application builder with source-preserving editing",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "dev": "vite",
+    "build": "vite build --base=./",
+    "test:browser": "node tests/browser.mjs",
+    "build:pages": "vite build --base=./ --outDir docs && touch docs/.nojekyll"
+  },
+  "type": "module",
+  "dependencies": {
+    "@codemirror/lang-css": "^6.3.1",
+    "@codemirror/lang-html": "^6.4.12",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
+    "acorn": "^8.19.0",
+    "acorn-walk": "^8.3.5",
+    "codemirror": "^6.0.2",
+    "jszip": "^3.10.2",
+    "parse5": "^8.1.1",
+    "postcss": "^8.5.34",
+    "prettier": "^3.10.2",
+    "vite": "^8.4.2"
+  },
+  "private": true,
+  "devDependencies": {
+    "playwright-core": "^1.65.2"
+  }
+}
