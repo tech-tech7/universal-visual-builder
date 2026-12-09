@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build --base=./",
     "test:browser": "node tests/browser.mjs",
-    "build:pages": "vite build --base=./ --outDir docs && touch docs/.nojekyll"
+    "build:pages": "vite build --base=./ --outDir docs && touch docs/.nojekyll",
+    "check": "prettier --check \"src/*.js\" \"tests/*.{js,mjs}\""
   },
   "type": "module",
   "dependencies": {

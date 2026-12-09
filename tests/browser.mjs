@@ -1,9 +1,10 @@
 import { checkPageEditing } from "./pages-browser.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { readFile, mkdtemp, writeFile } from "node:fs/promises";
+import { readFile, mkdtemp, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, extname } from "node:path";
+import { existsSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { openArchive } from "../src/project.js";
 const exported = await mkdtemp(join(tmpdir(), "forma-export-"));
@@ -15,7 +16,7 @@ const types = {
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost"),
     isExport = url.pathname.startsWith("/export/");
-  const root = resolve(isExport ? exported : "dist");
+  const root = resolve(isExport ? exported : process.env.STUDIO_DIST || "dist");
   const path = resolve(
     root,
     "." +
@@ -33,12 +34,19 @@ const server = createServer(async (req, res) => {
     res.end();
   }
 });
-await new Promise((r) => server.listen(0, "127.0.0.1", r));
+await new Promise((resolve, reject) => {
+  server.once("error", reject);
+  server.listen(0, "127.0.0.1", resolve);
+});
 const base = "http://127.0.0.1:" + server.address().port;
 let browser;
 try {
   browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+    executablePath:
+      process.env.CHROMIUM_PATH ||
+      (existsSync("/usr/bin/chromium")
+        ? "/usr/bin/chromium"
+        : chromium.executablePath()),
   });
   const page = await browser.newPage({
     viewport: { width: 1440, height: 1000 },
@@ -113,6 +121,16 @@ try {
   await canvas.locator("#run-counter").waitFor();
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   const preview = page.frameLocator('iframe[title="Running application"]');
+  assert.equal(
+    await page
+      .locator('iframe[title="Running application"]')
+      .getAttribute("sandbox"),
+    "allow-scripts",
+  );
+  assert.equal(
+    await page.locator("#canvas").getAttribute("sandbox"),
+    "allow-same-origin",
+  );
   await preview.locator("#run-counter").click();
   assert.equal(await preview.locator("#text-1").textContent(), "1");
   await page.getByRole("button", { name: "Close dialog" }).click();
@@ -158,9 +176,27 @@ try {
       .evaluate((n) => !!n.shadowRoot?.firstElementChild),
   );
   assert.deepEqual(errors, []);
-  await checkPageEditing(browser, base);
+  const pages = await checkPageEditing(browser, base);
+  const twoPage = await openArchive(pages);
+  await mkdir(join(exported, "pages"));
+  for (const [path, text] of Object.entries(twoPage.files))
+    await writeFile(join(exported, "pages", path), text);
+  await app.goto(base + "/export/pages/");
+  assert.equal(await app.locator("#button-1").textContent(), "Button");
+  await app.setViewportSize({ width: 390, height: 844 });
+  await app.goto(base + "/export/pages/page-2.html");
+  assert.equal(await app.locator("#button-1").textContent(), "Page two");
+  assert.equal(
+    await app.locator("#button-1").evaluate((n) => getComputedStyle(n).width),
+    "390px",
+  );
+  if (process.env.EXAMPLE_DIR) {
+    await mkdir(process.env.EXAMPLE_DIR, { recursive: true });
+    await writeFile(join(process.env.EXAMPLE_DIR, "counter.zip"), data);
+    await writeFile(join(process.env.EXAMPLE_DIR, "two-pages.zip"), pages);
+  }
   console.log(
-    "PASS · Draw, inspector, bidirectional edit, workflow, graph, preview, components, autosave, import and standalone ZIP execution, page isolation and atomic undo.",
+    "PASS · Draw, inspector, bidirectional edit, workflow, graph, preview, components, autosave, import and standalone ZIP execution, page isolation, reviewed rename, atomic undo and draft recovery.",
   );
 } finally {
   await browser?.close();

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 
+import { readFile } from "node:fs/promises";
+
 export async function checkPageEditing(browser, base) {
   const page = await browser.newPage({
     viewport: { width: 1440, height: 1000 },
@@ -29,6 +31,22 @@ export async function checkPageEditing(browser, base) {
     await page.goto(base);
     await draw(60);
     await canvas.locator("#button-1").waitFor();
+    await page.getByRole("button", { name: "Breakpoint override" }).click();
+    await page.getByRole("button", { name: "Apply override" }).click();
+    await page.getByRole("button", { name: "Mobile", exact: true }).click();
+    assert.equal(
+      await canvas
+        .locator("#button-1")
+        .evaluate((n) => getComputedStyle(n).width),
+      "390px",
+    );
+    await page.getByRole("button", { name: "Desktop", exact: true }).click();
+    assert.equal(
+      await canvas
+        .locator("#button-1")
+        .evaluate((n) => getComputedStyle(n).width),
+      "112px",
+    );
     const before = await stored();
     await canvas.locator("body").click({ position: { x: 10, y: 10 } });
     await page.getByRole("button", { name: "Add page", exact: true }).click();
@@ -93,7 +111,22 @@ export async function checkPageEditing(browser, base) {
     assert.equal((await stored())["page-2.html"], broken);
     await page.locator("#redo").click();
     assert.equal((await stored())["page-2.html"], valid);
+    const download = page.waitForEvent("download");
+    await page.locator("#export").click();
+    const data = await readFile(await (await download).path());
+    await page.locator("#fileInput").setInputFiles({
+      name: "two-pages.zip",
+      mimeType: "application/zip",
+      buffer: data,
+    });
+    await page
+      .locator("#toast")
+      .filter({ hasText: "Project opened." })
+      .waitFor();
+    await page.getByLabel("Active page").selectOption("page-2.html");
+    assert.equal(await canvas.locator("#button-1").textContent(), "Page two");
     assert.deepEqual(errors, []);
+    return data;
   } finally {
     await page.close();
   }

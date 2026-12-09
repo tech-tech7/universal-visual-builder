@@ -47,3 +47,10 @@ ZIP import supports flat text-based projects up to 8 MB compressed and 16 MB exp
 The architecture and staged verification plan are in [ARCHITECTURE.md](ARCHITECTURE.md). Advanced graph programming, general JavaScript reverse compilation, backend authentication and database connectors, provider-hosted AI, GitHub OAuth inside the builder, device packaging, vector pen editing and a breakpoint debugger are future milestones. The current static site can be hosted independently and exported projects can be versioned in any Git service.
 
 Run `npm test` for source, program, component, responsive and archive checks. Run `npm run build && npm run test:browser` with Chromium installed. Set `CHROMIUM_PATH` to its executable when needed. The browser test exercises the real editor, preview, autosave, import and independent exported application.
+
+The Phase 1 regression suite includes a two-page project and a counter whose event source is renamed across HTML, CSS and JavaScript. The production browser check covers the complete ZIP and independent execution cycle. Run `npm run check` to check source and test file formatting. The current milestone and remaining storage, file-system and runtime work are recorded in [the architecture notes](ARCHITECTURE.md#phase-1-release-coverage-and-remaining-work).
+
+Open a ZIP with **Import ZIP**, or unzip it and serve the files directly. The browser suite built and exported both examples through the editor.
+
+- [Interactive counter](examples/counter.zip) contains a renamed event source, a text target and two component instances.
+- [Two-page responsive project](examples/two-pages.zip) uses the same authored button ID on independent pages and a shared mobile-width rule.
