@@ -50,7 +50,17 @@ Draw on either page and switch pages in the inspector. Forma assigns stable obje
 
 Existing projects open as before. In Project settings, **Assign stable object keys to this page** upgrades identified objects in one undoable edit. The option appears on pages containing untracked objects.
 
-ZIP import supports flat text-based projects up to 8 MB compressed and 16 MB expanded. Reference media by URL. Binary assets, nested packages, framework source transforms and arbitrary third-party bundler projects need additional import adapters. Duplication copies markup and exact-ID style rules, including breakpoint rules. It retargets internal label, ARIA, fragment and component-instance references within the copy. Review external references and behavior after duplicating or deleting an object.
+Object duplication copies markup and exact-ID style rules, including breakpoint rules. It retargets internal label, ARIA, fragment and component-instance references within the copy. Review external references and behavior after duplicating or deleting an object.
+
+## Files, assets and portable sites
+
+Use **Files → New file** to create a source file at a path such as `pages/about.html`. Forma creates the folders in the explorer and links a new page to the shared stylesheet and scripts. Use **Import file** to add an image or another local file. On an image, audio or video element, **Project asset** writes the relative URL into its HTML. Selecting a binary file shows its size, media type and download action.
+
+Select a file and choose **File actions** to move, rename, duplicate or delete it. Review the affected references before applying a move. Undo restores the file and its references together. A referenced file must be disconnected before deletion. A document with a custom `<base href>` needs manual review. Computed paths, `srcset`, SVG internals, manifest entries, inline classic JavaScript and application-specific strings also need review.
+
+ZIP import accepts nested files under the project root, with `index.html`, `styles.css` and `app.js` at the top. ZIPs may contain up to 1,024 entries, 8 MB compressed and 16 MB expanded. UTF-8 sources retain their contents. PNG, JPEG, GIF, WebP, AVIF, ICO, common web fonts, MP3, WAV, Ogg, MP4 and WebM retain their bytes. Folders appear when they contain files. Existing flat Forma ZIPs and browser saves open directly.
+
+The canvas follows linked and inline CSS, relative imports with optional media conditions, and local image URLs. Visual style controls still write to `styles.css`. Preview additionally runs relative JavaScript module imports, re-exports and literal dynamic imports in module scripts. Serve the exported directory over HTTP to run modules. Font loading, local video playback on the design canvas, package aliases, dynamic URL construction, root-relative hosting paths and CSS imports qualified by `layer` or `supports` require standalone testing. Update PWA cache lists and mobile asset preparation when adding nested files to those targets.
 
 ## Roadmap and validation
 
@@ -60,7 +70,8 @@ Run `npm test` for source, program, component, responsive and archive checks. Ru
 
 The Phase 1 regression suite includes a two-page project and a counter whose event source is renamed across HTML, CSS and JavaScript. The production browser check covers the complete ZIP and independent execution cycle. Run `npm run check` to check source and test file formatting. The current milestone and remaining storage, file-system and runtime work are recorded in [the architecture notes](ARCHITECTURE.md#phase-1-release-coverage-and-remaining-work).
 
-Open a ZIP with **Import ZIP**, or unzip it and serve the files directly. The browser suite built and exported both examples through the editor.
+Open a ZIP with **Import ZIP**, or unzip it and serve the files directly. The browser suite exercises these projects through the editor and runs their exports on a separate static route.
 
 - [Interactive counter](examples/counter.zip) contains a renamed event source, a text target and two component instances.
 - [Two-page responsive project](examples/two-pages.zip) uses the same authored button ID on independent pages and a shared mobile-width rule.
+- [Nested site](examples/nested-site.zip) links two pages, imports a stylesheet and modules from subdirectories, and uses a local PNG. Its browser scenario moves the asset, repairs a CSS draft, switches the image through the inspector, reloads and exports.

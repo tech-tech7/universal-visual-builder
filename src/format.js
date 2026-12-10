@@ -10,9 +10,9 @@ export async function formatFile(path, text) {
       parser: "css",
       plugins: [await import("prettier/plugins/postcss")],
     });
-  if (/\.(js|json|webmanifest)$/.test(path))
+  if (/\.(m?js|json|webmanifest)$/i.test(path))
     return format(text, {
-      parser: path.endsWith(".js") ? "babel" : "json",
+      parser: /\.m?js$/i.test(path) ? "babel" : "json",
       plugins: [
         await import("prettier/plugins/babel"),
         await import("prettier/plugins/estree"),

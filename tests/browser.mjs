@@ -5,6 +5,7 @@ import {
   exportedFiles,
   saved,
 } from "./storage-browser.mjs";
+import { checkProjectFiles } from "./files-browser.mjs";
 import { checkPageEditing } from "./pages-browser.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -17,6 +18,8 @@ import { openArchive } from "../src/project.js";
 const exported = await mkdtemp(join(tmpdir(), "forma-export-"));
 const types = {
   ".js": "text/javascript",
+  ".png": "image/png",
+  ".mjs": "text/javascript",
   ".css": "text/css",
   ".html": "text/html",
 };
@@ -202,11 +205,14 @@ try {
     await writeFile(join(process.env.EXAMPLE_DIR, "counter.zip"), data);
     await writeFile(join(process.env.EXAMPLE_DIR, "two-pages.zip"), pages);
   }
+  const nested = await checkProjectFiles(browser, base, exported);
+  if (process.env.NESTED_EXAMPLE)
+    await writeFile(process.env.NESTED_EXAMPLE, nested);
   await checkLibrary(browser, base);
   await checkLegacyRecovery(browser, base);
   await checkQuotaRecovery(chromium, executablePath, base);
   console.log(
-    "PASS · Draw, inspector, bidirectional edit, workflow, graph, preview, components, autosave, import and standalone ZIP execution, page isolation, reviewed rename, atomic undo, draft recovery, legacy migration, project library, snapshots, concurrent-tab recovery and quota recovery.",
+    "PASS · Draw, inspector, bidirectional edit, workflow, graph, preview, components, autosave, import and standalone ZIP execution, page isolation, reviewed rename, atomic undo, draft recovery, legacy migration, project library, snapshots, concurrent-tab recovery, quota recovery, nested module execution, asset moves and standalone resource resolution.",
   );
 } finally {
   await browser?.close();

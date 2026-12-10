@@ -17,11 +17,13 @@ export function sourceEditor(parent, onEdit, onSelect) {
     else {
       view?.destroy();
       file = path;
-      const lang = path.endsWith(".html")
+      const lang = /\.(html|svg|xml)$/i.test(path)
         ? html()
-        : path.endsWith(".css")
+        : /\.css$/i.test(path)
           ? css()
-          : javascript();
+          : /\.(m?js|json|webmanifest)$/i.test(path)
+            ? javascript()
+            : [];
       view = new EditorView({
         parent,
         state: EditorState.create({

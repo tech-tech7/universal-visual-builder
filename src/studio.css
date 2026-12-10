@@ -732,3 +732,15 @@ aside {
   margin-left: auto;
   color: var(--violet);
 }
+
+.file-tree details {
+  padding-inline-start: 12px;
+}
+.file-tree summary {
+  cursor: pointer;
+  padding-block: 4px;
+}
+#assetDetails {
+  padding: 16px;
+  overflow-wrap: anywhere;
+}

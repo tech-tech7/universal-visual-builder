@@ -2,6 +2,17 @@ import "./studio.css";
 import { openLibrary, SaveConflict } from "./library.js";
 import { libraryDialogs } from "./library-ui.js";
 import { Autosave } from "./autosave.js";
+import {
+  assetMime,
+  binaryMime,
+  createFile,
+  maxArchiveBytes,
+  maxExpandedBytes,
+  relativePath,
+  resolveFile,
+} from "./files.js";
+import { planFileOperation } from "./file-operations.js";
+import { fileExplorer } from "./file-explorer.js";
 import { planRename } from "./refactor.js";
 import { designSources } from "./drafts.js";
 import { breakpointStyle } from "./responsive.js";
@@ -22,6 +33,7 @@ import {
 } from "./source.js";
 import {
   createProject,
+  blankPage,
   History,
   archive,
   openArchive,
@@ -136,7 +148,9 @@ function activate(head, initial = false) {
   storageStatus("Saved locally");
   if (!initial) resetView();
 }
+const closedFolders = new Set();
 function resetView() {
+  closedFolders.clear();
   editor.reset();
   selected = "";
   multiple.clear();
@@ -211,16 +225,20 @@ function commit(next, id = selected, base = history.revision) {
 }
 function updateIndex() {
   ix = analyze(files(), pagePath);
-  const sources = ix.issues.length
-    ? designSources(history.current, pagePath)
-    : files();
+  const sources = designSources(history.current, pagePath);
   const index = sources === files() ? ix : analyze(sources, pagePath);
   design = { index, files: sources };
 }
 function paintCanvas() {
   // Keep malformed markup and stale offsets out of the design surface.
   const index = design.index.issues.length ? { body: null } : design.index;
-  paint($("canvas"), index, design.files, selected);
+  try {
+    design.warnings =
+      paint($("canvas"), index, design.files, selected, pagePath) || [];
+  } catch (error) {
+    $("canvas").contentDocument?.body?.replaceChildren();
+    design.warnings = [error.message];
+  }
 }
 function refresh(reconcile = true) {
   if (!Object.hasOwn(files(), pagePath)) pagePath = HTML;
@@ -320,7 +338,8 @@ const editor = sourceEditor(
 function status() {
   $("status").textContent = ix.issues.length
     ? "Source needs attention · " + ix.issues[0]
-    : message ||
+    : design.warnings?.[0] ||
+      message ||
       (selected
         ? "Selected · " + selected
         : tool === "Select"
@@ -334,6 +353,22 @@ function renderCode() {
       btn(path, () => setFile(path), path === file ? "active" : ""),
     ),
   );
+  const binary = files()[file] instanceof Uint8Array;
+  $("editor").hidden = binary;
+  $("assetDetails").hidden = !binary;
+  if (binary) {
+    editor.reset();
+    $("assetDetails").replaceChildren(
+      el("strong", file),
+      el("p", binaryMime(file) + " · " + files()[file].byteLength + " bytes"),
+      btn(
+        "Download asset",
+        () => download(file.split("/").pop(), files()[file], binaryMime(file)),
+        "outline",
+      ),
+    );
+    return;
+  }
   const format = btn(
     "Format",
     async () => {
@@ -488,12 +523,11 @@ function renderLeft() {
     );
   } else if (tab === "Files")
     panel.append(
-      section(
-        "Project files",
-        ...Object.keys(files()).map((path) =>
-          btn(path, () => setFile(path), "list-item", "file"),
-        ),
-      ),
+      fileExplorer(files(), file, setFile, closedFolders, {
+        create: () => newFileDialog(false),
+        upload: () => newFileDialog(true),
+        manage: fileDialog,
+      }),
     );
   else {
     const list = el("div", null, "stack");
@@ -540,6 +574,22 @@ function toggle(label, on, fn) {
 function renderInspector() {
   const panel = $("inspector");
   panel.replaceChildren();
+  if (!ix.issues.length && design.files[file] !== files()[file]) {
+    panel.append(
+      section(
+        "Resolve source conflict",
+        el("p", file + " contains an invalid draft.", "warn"),
+        btn(
+          "Restore last valid " + file,
+          () => {
+            history.editSource(history.revision, file, design.files[file]);
+            refresh();
+          },
+          "outline",
+        ),
+      ),
+    );
+  }
   if (ix.issues.length) {
     panel.append(
       section(
@@ -553,7 +603,7 @@ function renderInspector() {
           "hint",
         ),
         btn("Edit source", () => setMode("Code"), "outline"),
-        ...[pagePath, CSS, JS]
+        ...Object.keys(history.current.recovery || {})
           .filter((path) => design.files[path] !== files()[path])
           .map((path) =>
             btn(
@@ -710,7 +760,7 @@ function renderInspector() {
         safe((v) => commit(changeText(files(), selected, v, pagePath))),
       ),
     );
-  if (["img", "video"].includes(o.tag))
+  if (["img", "video", "audio"].includes(o.tag)) {
     content.push(
       input(
         "Source URL",
@@ -718,6 +768,31 @@ function renderInspector() {
         safe((v) => commit(attribute(files(), selected, "src", v, pagePath))),
       ),
     );
+    const kind = o.tag === "img" ? "image/" : o.tag + "/";
+    const assets = Object.keys(files())
+      .filter((path) => assetMime(path)?.startsWith(kind))
+      .sort();
+    if (assets.length)
+      content.push(
+        select(
+          "Project asset",
+          [["", "Choose a file"], ...choices(assets)],
+          resolveFile(pagePath, o.attrs.src || "") || "",
+          safe((path) => {
+            if (path)
+              commit(
+                attribute(
+                  files(),
+                  selected,
+                  "src",
+                  relativePath(pagePath, path),
+                  pagePath,
+                ),
+              );
+          }),
+        ),
+      );
+  }
   if (o.tag === "a")
     content.push(
       input(
@@ -791,6 +866,103 @@ function renderInspector() {
     ),
   );
 }
+function newFileDialog(upload) {
+  const owner = history,
+    base = history.revision;
+  let path = upload ? "" : "scripts/module.mjs";
+  const field = input("Project path", path, (v) => (path = v.trim())),
+    picker = el("input");
+  picker.type = "file";
+  picker.setAttribute("aria-label", "Local file");
+  picker.onchange = () => {
+    if (!path && picker.files[0]) {
+      path = picker.files[0].name;
+      field.querySelector("input").value = path;
+    }
+  };
+  modal(
+    upload ? "Import project file" : "Create source file",
+    ...(upload ? [picker] : []),
+    field,
+    btn(
+      upload ? "Add file" : "Create file",
+      runLibrary(async () => {
+        let value = path.toLowerCase().endsWith(".html")
+          ? blankPage(path, path)
+          : "";
+        if (upload) {
+          const f = picker.files[0];
+          if (!f) throw Error("Choose a local file.");
+          if (f.size > maxExpandedBytes) throw Error("File exceeds 16 MB.");
+          const bytes = new Uint8Array(await f.arrayBuffer());
+          value = binaryMime(path)
+            ? bytes
+            : new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+                bytes,
+              );
+        }
+        if (history !== owner) throw Error("The active project changed.");
+        history.checkRevision(base);
+        const next = createFile(history.current, path, value);
+        history.commit(next);
+        $("modal").close();
+        refresh();
+        setFile(path);
+      }),
+      "primary",
+    ),
+  );
+}
+function fileDialog() {
+  const from = Object.hasOwn(files(), file) ? file : pagePath,
+    base = history.revision,
+    owner = history;
+  let path = from;
+  const review = (action) =>
+    safe(() => {
+      history.checkRevision(base);
+      const plan = planFileOperation(history.current, action, from, path);
+      const list = el("div", null, "stack");
+      for (const change of plan.changes)
+        list.append(
+          el("small", change.file + " · " + change.from + " → " + change.to),
+        );
+      modal(
+        "Review file change",
+        el(
+          "strong",
+          action === "delete" ? "Delete " + from : from + " → " + path,
+        ),
+        list,
+        el(
+          "p",
+          "Review dynamic URLs, srcset, inline scripts and hosting-specific paths in source. Undo restores the complete change.",
+          "hint",
+        ),
+        btn(
+          "Apply file change",
+          safe(() => {
+            if (owner !== history) throw Error("The active project changed.");
+            history.checkRevision(base);
+            history.commit(validate(plan.project));
+            if (action === "move" && pagePath === from) pagePath = path;
+            file = action === "delete" ? pagePath : path;
+            $("modal").close();
+            refresh();
+            if (Object.hasOwn(files(), file)) setFile(file);
+          }),
+          "primary",
+        ),
+      );
+    });
+  modal(
+    from,
+    input("Destination path", from, (v) => (path = v.trim())),
+    btn("Move or rename", review("move"), "outline"),
+    btn("Duplicate file", review("duplicate"), "outline"),
+    btn("Delete file", review("delete"), "outline"),
+  );
+}
 function pageDialog() {
   let path = "page-2.html";
   modal(
@@ -799,13 +971,11 @@ function pageDialog() {
     btn(
       "Create page",
       safe(() => {
-        if (!/^[a-z0-9_-]+\.html$/i.test(path) || Object.hasOwn(files(), path))
-          throw Error("Choose an unused HTML filename.");
-        const blank = createProject(path.slice(0, -5), "Website", runtime);
-        history.commit({
-          ...history.current,
-          files: { ...files(), [path]: blank.files[HTML] },
-        });
+        if (!path.toLowerCase().endsWith(".html"))
+          throw Error("Use an HTML filename.");
+        history.commit(
+          createFile(history.current, path, blankPage(path.slice(0, -5), path)),
+        );
         pagePath = file = path;
         selected = "";
         mode = "Design";
@@ -1495,13 +1665,14 @@ $("fileInput").onchange = runLibrary(async (e) => {
   try {
     const f = e.target.files[0];
     if (!f) return;
-    if (f.size > 8e6) throw Error("Archive exceeds 8 MB.");
+    if (f.size > maxArchiveBytes) throw Error("Archive exceeds 8 MB.");
     await openNew(await openArchive(await f.arrayBuffer()));
     notify("Project opened.");
   } finally {
     e.target.value = "";
   }
 });
+let previewPage = HTML;
 function preview(path = pagePath) {
   const issues = analyze(files(), path).issues;
   if (issues.length)
@@ -1509,17 +1680,20 @@ function preview(path = pagePath) {
   const frame = el("iframe");
   frame.title = "Running application";
   frame.setAttribute("sandbox", "allow-scripts");
-  previewFrame = frame;
+  const warnings = [];
   const doc = new DOMParser().parseFromString(
-    previewDocument(files(), path),
+    previewDocument(files(), path, warnings),
     "text/html",
   );
+  previewFrame = frame;
+  previewPage = path;
   const logger = doc.createElement("script");
   logger.textContent =
     "for(const k of ['log','warn','error']){const f=console[k];console[k]=(...args)=>{parent.postMessage({formaLog:k+' · '+args.map(String).join(' ')},'*');f.apply(console,args)}};window.addEventListener('error',e=>parent.postMessage({formaLog:e.message},'*'));";
   doc.head.querySelector("meta[http-equiv]").after(logger);
   const logs = el("div", null, "console");
   logs.id = "console";
+  for (const warning of warnings) logs.append(el("p", warning));
   const nav = doc.createElement("script");
   nav.textContent =
     "document.addEventListener('click',e=>{const a=e.target.closest?.('a[href]');if(!a)return;const path=a.getAttribute('href');if(path.startsWith('#'))return;e.preventDefault();parent.postMessage({formaPage:path},'*')});";
@@ -1530,9 +1704,9 @@ function preview(path = pagePath) {
 window.addEventListener("message", (e) => {
   if (e.source !== previewFrame?.contentWindow || !$("modal").open) return;
   if (typeof e.data?.formaPage === "string") {
-    const path = e.data.formaPage.replace(/^\.\//, "");
+    const path = resolveFile(previewPage, e.data.formaPage);
     if (Object.hasOwn(files(), path) && path.toLowerCase().endsWith(".html")) {
-      preview(path);
+      safe(preview)(path);
     } else
       notify(
         "Preview supports local project pages. External links run in exported apps.",
@@ -1562,7 +1736,7 @@ function setup() {
   $("export").innerHTML = icon("export") + " Export";
   $("undo").onclick = undo;
   $("redo").onclick = redo;
-  $("run").onclick = () => preview();
+  $("run").onclick = safe(() => preview());
   $("export").onclick = exportProject;
   $("newProject").onclick = newDialog;
   $("projectName").onclick = projectMenu;

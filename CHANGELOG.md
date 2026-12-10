@@ -1,5 +1,12 @@
 # Changelog
 
+## Nested project files and portable assets
+
+- Added a folder-based file explorer, text file creation, local asset import, binary downloads and a media source picker. Existing flat projects open directly.
+- Added reviewed file moves, renames, copies and guarded deletion covering supported HTML, CSS and JavaScript references in a single undoable transaction.
+- Added bounded ZIP import with nested paths and binary assets. Preview resolves linked CSS, local images and relative ES modules. Export retains the authored files and asset bytes.
+- Extended recoverable source drafts to additional stylesheets and scripts. Added a nested-site browser acceptance project and standalone execution checks.
+
 ## Local project library
 
 - Added IndexedDB-backed projects, changed-file autosave, project duplication, recoverable Trash and an explicit permanent deletion action.
