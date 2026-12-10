@@ -1,14 +1,25 @@
-import JSZip from "jszip";
+import { relativePath, validateFiles } from "./files.js";
+import { packFiles, unpackFiles } from "./zip.js";
 import { HTML, CSS, JS, escapeText, editable } from "./source.js";
 import { editSource } from "./drafts.js";
 import { programSource } from "./program.js";
 
+export function blankPage(name, path = HTML) {
+  return (
+    '<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>' +
+    escapeText(name) +
+    '</title>\n  <link rel="stylesheet" href="' +
+    relativePath(path, CSS) +
+    '">\n</head>\n<body>\n  <script defer src="' +
+    relativePath(path, "runtime.js") +
+    '"></script>\n  <script defer src="' +
+    relativePath(path, JS) +
+    '"></script>\n</body>\n</html>\n'
+  );
+}
 export function createProject(name, type, runtime) {
   const files = {
-    [HTML]:
-      '<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>' +
-      escapeText(name) +
-      '</title>\n  <link rel="stylesheet" href="styles.css">\n</head>\n<body>\n  <script defer src="runtime.js"></script>\n  <script defer src="app.js"></script>\n</body>\n</html>\n',
+    [HTML]: blankPage(name),
     [CSS]:
       "* { box-sizing: border-box; }\nbody { margin: 0; min-height: 100vh; position: relative; font-family: system-ui, sans-serif; color: #272640; }\n",
     [JS]: programSource(),
@@ -131,13 +142,7 @@ export function validate(p) {
     ![HTML, CSS, JS].every((k) => typeof p.files[k] === "string")
   )
     throw Error("A project needs index.html, styles.css and app.js.");
-  for (const [path, data] of Object.entries(p.files))
-    if (
-      !/^[\w.-]+$/.test(path) ||
-      [".", "..", "__proto__", "project.json"].includes(path) ||
-      typeof data !== "string"
-    )
-      throw Error("Unsupported project file: " + path);
+  validateFiles(p.files);
   if (
     p.recovery !== undefined &&
     (!p.recovery ||
@@ -146,11 +151,7 @@ export function validate(p) {
       Object.entries(p.recovery).some(
         ([path, text]) =>
           !Object.hasOwn(p.files, path) ||
-          !(
-            path.toLowerCase().endsWith(".html") ||
-            path === CSS ||
-            path === JS
-          ) ||
+          !/\.(html|css|m?js)$/i.test(path) ||
           typeof text !== "string",
       ))
   )
@@ -159,41 +160,8 @@ export function validate(p) {
 }
 export async function archive(project) {
   validate(project);
-  const zip = new JSZip();
-  for (const [path, value] of Object.entries(project.files))
-    zip.file(path, value);
-  zip.file(
-    "project.json",
-    JSON.stringify(
-      {
-        version: 1,
-        name: project.name,
-        type: project.type,
-        recovery: project.recovery,
-      },
-      null,
-      2,
-    ),
-  );
-  return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+  return packFiles(project);
 }
 export async function openArchive(bytes) {
-  if (bytes.byteLength > 8e6) throw Error("Archive exceeds 8 MB.");
-  const zip = await JSZip.loadAsync(bytes),
-    files = Object.create(null);
-  let size = 0,
-    meta = { version: 1, name: "Imported project", type: "Website" };
-  for (const f of Object.values(zip.files)) {
-    if (f.dir) continue;
-    size += f._data?.uncompressedSize ?? 0;
-    if (size > 16e6) throw Error("Expanded files exceed 16 MB.");
-    if (!/^[\w.-]+$/.test(f.name) || f.unsafeOriginalName !== f.name)
-      throw Error("Import a ZIP with web files at its root.");
-    if (!/\.(html|css|js|mjs|json|svg|md|webmanifest)$/i.test(f.name))
-      throw Error("Unsupported file: " + f.name);
-    const data = await f.async("string");
-    if (f.name === "project.json") meta = JSON.parse(data);
-    else files[f.name] = data;
-  }
-  return validate({ ...meta, files });
+  return validate(await unpackFiles(bytes));
 }

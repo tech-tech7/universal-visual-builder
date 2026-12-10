@@ -6,6 +6,7 @@ import {
 } from "./documents.js";
 import { readFlows } from "./workflows.js";
 import postcss from "postcss";
+import { parseModule } from "./module-source.js";
 import { parse as jsParse } from "acorn";
 import { simple } from "acorn-walk";
 
@@ -19,6 +20,14 @@ export const escapeText = (value) =>
     .replaceAll(">", "&gt;");
 export const escapeAttr = (value) =>
   escapeText(value).replaceAll('"', "&quot;");
+export function replaceAttributeValue(source, range, value) {
+  const raw = source.slice(range.startOffset, range.endOffset),
+    equal = raw.indexOf("=");
+  const prefix =
+    raw.slice(0, equal + 1) + (raw.slice(equal + 1).match(/^\s*/)?.[0] || "");
+  const quote = raw[prefix.length] === "'" ? "'" : '"';
+  return prefix + quote + escapeAttr(value).replaceAll("'", "&#39;") + quote;
+}
 export function patch(text, start, end, value) {
   return text.slice(0, start) + value + text.slice(end);
 }
@@ -26,8 +35,9 @@ export function isDesignSourceValid(path, source) {
   if (path.toLowerCase().endsWith(".html"))
     return indexDocument(path, source).issues.length === 0;
   try {
-    if (path === CSS) parseSheet(source);
+    if (/\.css$/i.test(path)) parseSheet(source);
     if (path === JS) parseScript(source);
+    else if (/\.m?js$/i.test(path)) parseModule(source, /\.js$/i.test(path));
     return true;
   } catch {
     return false;

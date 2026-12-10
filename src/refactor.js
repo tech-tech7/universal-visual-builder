@@ -6,7 +6,14 @@ import {
   newKeyAttribute,
   requireSinglePage,
 } from "./documents.js";
-import { HTML, CSS, JS, editable, escapeAttr, patch } from "./source.js";
+import {
+  HTML,
+  CSS,
+  JS,
+  editable,
+  replaceAttributeValue,
+  patch,
+} from "./source.js";
 import { readFlows } from "./workflows.js";
 
 const simpleId = /^[A-Za-z_][\w-]*$/;
@@ -58,7 +65,8 @@ function htmlChanges(files, page, obj, nextId, add) {
           }
           if (
             link.origin === root.origin &&
-            link.pathname === "/" + page &&
+            link.pathname ===
+              new URL(page, "https://forma.invalid/").pathname &&
             link.hash === "#" + obj.id
           )
             value = value.slice(0, value.lastIndexOf("#") + 1) + nextId;
@@ -74,18 +82,7 @@ function htmlChanges(files, page, obj, nextId, add) {
         if (value === a.value) continue;
         if (doc.issues.length)
           throw Error("Repair " + file + " before updating its references.");
-        // Keep the author's attribute spelling, spaces and quoting where possible.
-        const raw = text.slice(range.startOffset, range.endOffset);
-        const equal = raw.indexOf("=");
-        const prefix =
-          raw.slice(0, equal + 1) +
-          (raw.slice(equal + 1).match(/^\s*/)?.[0] || "");
-        const quote = raw[prefix.length];
-        const encoded = escapeAttr(value).replaceAll("'", "&#39;");
-        let updated =
-          quote === "'" || quote === '"'
-            ? prefix + quote + encoded + quote
-            : prefix + '"' + encoded + '"';
+        let updated = replaceAttributeValue(text, range, value);
         if (target && a.name === "id" && !obj.key)
           updated += " " + newKeyAttribute();
         add(
