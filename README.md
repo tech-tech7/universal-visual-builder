@@ -11,10 +11,22 @@ Use Node.js 22.12 or newer. Run `npm ci` and `npm run dev`. Run `npm run build` 
 ## Build your first interaction
 
 1. Choose Button in Insert and drag a rectangle on the artboard. Click the Text tool and draw a text object beside it.
-2. Select Logic. Choose the button as the event source, click as the event, the text object as the target and counter as the action. Set the increment to one and add the workflow.
+2. Select the button and choose **Add interaction**. Set **Event** to **Click**, **Target object** to the text and **Action** to **Update a counter**. Enter 1 in **Change by**. Use **Test workflow** to try the draft, then **Add workflow** to save it.
 3. Open Preview and click the button. The text displays the updated count.
 4. Open Split, select an object and edit its HTML, stylesheet or workflow source. Invalid syntax and duplicate IDs produce diagnostics. The canvas shows the most recent parseable source for a file with an error. Correct the draft in source or choose **Restore last valid** in the inspector. Both the draft and its checkpoint survive reload and ZIP import. A project imported with invalid source may have no checkpoint.
 5. Choose Export. Unzip the project and open index.html or serve the directory with a static server. Import ZIP reopens a compatible project.
+
+## Build a reusable function visually
+
+1. Draw a rectangle and a text object. Select the rectangle and choose **Make button**. Enter its label. The new button keeps its ID, key and style rule and supports keyboard activation.
+2. Select **Add interaction** and choose **Run a function** under **Action**. Choose the text as the target, name the function `countAndPaint`, set **Change by** to 2 and keep **Display the number** as the first step.
+3. Choose **Add step**, set **Apply to** to **Event source**, and select **Set background**. Enter a color such as `#123456`. Use the arrows to reorder steps. Expand **Generated JavaScript** to inspect the function.
+4. Use **Test workflow** to run the proposed changes in an isolated preview. Close it to continue editing. Choose **Add workflow** to commit the function and connection together. Unsaved form choices are temporary. The main **Preview** and **Export** use committed source.
+5. Draw a second button and choose **Run a function** again. Select `countAndPaint` under **Function**. Reusing the variable and scope shares the number. Choose **This object** for separate counts, **Component or page** for a value local to a component instance or the current document, or **Whole page** to share across instances. Numbers reset when the page reloads.
+
+The inspector links selected objects to HTML, CSS and connected JavaScript. **Logic** lists workflows and supports **Edit**, **Source** and **Remove**. Removing a connection keeps the function available. Editing a shared function changes its callers. On an input, Forma recommends a live text mirror when a text target exists. Conditions run before numeric changes. Choose **Add** with a negative amount to subtract, **Set to** to reset, or **Multiply by** to scale.
+
+Older generated projects offer **Update workflow runtime** in **Logic**. This undoable upgrade enables the new actions and isolates component counters. A customized runtime needs manual integration. Supported functions have the signature `function example(source, target, value, event)`. Logic reads the supported sequence of assignments and focus calls from `app.js`. Comments inside a function, branches and other custom expressions keep its body editable in Code. Review custom function callers in source.
 
 ## Editing
 
@@ -42,7 +54,7 @@ Website and web application projects use standalone HTML, CSS and JavaScript. PW
 
 The design view projects supported elements, text and CSS into a script-disabled document. Full application code runs in a separate sandboxed preview. Network requests, external navigation and origin-bound storage are restricted inside preview. Exported applications run under the hosting site's normal browser policies. Keep credentials on a backend.
 
-The visual model edits uniquely identified elements with explicit source ranges. Unidentified elements render where supported and can be given IDs in HTML. Visual text changes require leaf content. Complex selectors, computed JavaScript, arbitrary event handlers and imported third-party components remain source-editable. Workflow controls understand literal configuration for click, input, change, pointer entry and double-click events, numeric state updates, positive-value conditions, text, color and visibility. Additional logic can be written in JavaScript. The dependency view covers containment, simple ID selectors, component instances, literal ID lookups and supported workflows. Dynamic dependencies require runtime inspection.
+The visual model edits uniquely identified elements with explicit source ranges. Unidentified elements render where supported and can be given IDs in HTML. Visual text changes require leaf content. Complex selectors, computed JavaScript, arbitrary event handlers and imported third-party components remain source-editable. Workflow controls support clicks, double-clicks, input, change, pointer entry and exit, numeric conditions, input checks, text, background, visibility and named action functions. Additional logic can be written in JavaScript. The dependency view covers containment, simple ID selectors, component instances, literal ID lookups and supported workflows. Dynamic dependencies require runtime inspection.
 
 ### Working with multiple pages
 
@@ -75,3 +87,4 @@ Open a ZIP with **Import ZIP**, or unzip it and serve the files directly. The br
 - [Interactive counter](examples/counter.zip) contains a renamed event source, a text target and two component instances.
 - [Two-page responsive project](examples/two-pages.zip) uses the same authored button ID on independent pages and a shared mobile-width rule.
 - [Nested site](examples/nested-site.zip) links two pages, imports a stylesheet and modules from subdirectories, and uses a local PNG. Its browser scenario moves the asset, repairs a CSS draft, switches the image through the inspector, reloads and exports.
+- [Reusable action and live input](examples/interactions.zip) connects two buttons to one function, mirrors an input and changes a background on pointer entry.

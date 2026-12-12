@@ -7,6 +7,7 @@ import {
   insertHtml,
   setStyles,
   escapeAttr,
+  escapeText,
   patch,
 } from "./source.js";
 export const tools = {
@@ -119,6 +120,56 @@ export function attribute(files, id, name, value, page = HTML) {
       ? patch(files[page], attr.startOffset, attr.endOffset, text)
       : patch(files[page], at, at, " " + text),
   };
+}
+export function canMakeButton(o) {
+  if (
+    o.tag !== "div" ||
+    !o.loc.endTag ||
+    o.node.childNodes.some((c) => c.nodeName !== "#text")
+  )
+    return false;
+  if (
+    ["data-instance", "role", "type", "contenteditable", "tabindex"].some(
+      (name) => Object.hasOwn(o.attrs, name),
+    )
+  )
+    return false;
+  for (let node = o.node.parentNode; node; node = node.parentNode)
+    if (["button", "a", "label"].includes(node.tagName)) return false;
+  return true;
+}
+export function makeButton(files, id, label, page = HTML) {
+  const ix = editable(files, page),
+    o = ix.objects.get(id);
+  if (!o || !canMakeButton(o))
+    throw Error("Choose a simple shape without nested content.");
+  if (!label.trim()) throw Error("Enter a visible button label.");
+  const { startTag, endTag } = o.loc;
+  const attrs = files[page].slice(
+    startTag.startOffset + 1 + o.tag.length,
+    startTag.endOffset,
+  );
+  const replacement =
+    '<button type="button"' + attrs + escapeText(label) + "</button>";
+  const next = {
+    ...files,
+    [page]: patch(
+      files[page],
+      startTag.startOffset,
+      endTag.endOffset,
+      replacement,
+    ),
+  };
+  const rule = ix.styles.get(id)?.at(-1);
+  const style = {};
+  if (
+    !rule?.nodes.some(
+      (n) => n.prop?.startsWith("border") && n.prop !== "border-radius",
+    )
+  )
+    style.border = "0";
+  if (!rule?.nodes.some((n) => n.prop === "cursor")) style.cursor = "pointer";
+  return Object.keys(style).length ? setStyles(next, id, style, page) : next;
 }
 export function duplicate(files, id, page = HTML) {
   const ix = editable(files, page),

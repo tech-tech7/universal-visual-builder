@@ -744,3 +744,144 @@ aside {
   padding: 16px;
   overflow-wrap: anywhere;
 }
+
+.source-links,
+.logic-title,
+.workflow-item,
+.action-step,
+.step-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.source-links {
+  margin-top: 10px;
+}
+.source-links button {
+  font:
+    11px "IBM Plex Mono",
+    monospace;
+  padding: 4px 9px;
+  color: var(--violet);
+}
+.logic-workspace {
+  max-width: 760px;
+  margin: auto;
+}
+.logic-title {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.logic-title h2 {
+  margin: 0;
+}
+.composer,
+.interaction-list {
+  margin-top: 20px;
+}
+#special .composer .group {
+  margin: 10px 0;
+  padding: 14px 18px;
+  border-radius: 10px;
+}
+.composer .group h3 {
+  color: var(--violet);
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+.composer .field {
+  margin: 4px 0;
+}
+.composer .row {
+  flex-wrap: wrap;
+  column-gap: 12px;
+}
+.composer .row > * {
+  flex: 1 1 118px;
+}
+.composer .primary {
+  padding: 10px 16px;
+}
+.composer input,
+.composer select {
+  min-height: 34px;
+}
+.step-list {
+  margin: 12px 0;
+}
+.action-step {
+  border-left: 2px solid #b9a9e9;
+  padding: 4px 8px 4px 12px;
+  background: #f8f7fc;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+.action-step .row {
+  flex: 1 1 270px;
+}
+.step-controls {
+  padding-bottom: 9px;
+}
+.code-disclosure {
+  margin: 14px 0 6px;
+}
+.code-disclosure summary {
+  color: var(--violet);
+  font-size: 12px;
+  cursor: pointer;
+}
+.function-source {
+  background: #292538;
+  color: #eee9ff;
+  border-radius: 6px;
+  font:
+    12px/1.65 "IBM Plex Mono",
+    monospace;
+  padding: 14px;
+}
+.workflow-item {
+  flex-wrap: wrap;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 12px 14px;
+  margin-bottom: 8px;
+}
+.workflow-item > div {
+  flex: 1 1 180px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.workflow-item .mono {
+  margin: 5px 0 0;
+  color: var(--muted);
+}
+.workflow-item .warn {
+  display: block;
+  margin-top: 6px;
+}
+.workflow-bar {
+  position: sticky;
+  top: -24px;
+  background: #f7f6fb;
+  padding: 10px 0;
+  z-index: 1;
+}
+.workflow-bar strong {
+  margin-right: auto;
+}
+.workflow-description {
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.workflow-description > span {
+  padding-left: 10px;
+  border-left: 2px solid #cabef4;
+  color: #55457b;
+}
+.workflow-description > strong {
+  font-size: 12px;
+  line-height: 1.6;
+}

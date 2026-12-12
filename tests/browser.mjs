@@ -1,4 +1,8 @@
 import {
+  checkInteractions,
+  checkInstanceCounters,
+} from "./interactions-browser.mjs";
+import {
   checkLegacyRecovery,
   checkQuotaRecovery,
   checkLibrary,
@@ -57,6 +61,10 @@ const executablePath =
 let browser;
 try {
   browser = await chromium.launch({ executablePath });
+  await checkInstanceCounters(browser, base, exported);
+  const interactions = await checkInteractions(browser, base, exported);
+  if (process.env.INTERACTIONS_EXAMPLE)
+    await writeFile(process.env.INTERACTIONS_EXAMPLE, interactions);
   const page = await browser.newPage({
     viewport: { width: 1440, height: 1000 },
     acceptDownloads: true,
@@ -212,7 +220,7 @@ try {
   await checkLegacyRecovery(browser, base);
   await checkQuotaRecovery(chromium, executablePath, base);
   console.log(
-    "PASS · Draw, inspector, bidirectional edit, workflow, graph, preview, components, autosave, import and standalone ZIP execution, page isolation, reviewed rename, atomic undo, draft recovery, legacy migration, project library, snapshots, concurrent-tab recovery, quota recovery, nested module execution, asset moves and standalone resource resolution.",
+    "PASS · Visual functions, shared callers, code round trips, live input, pointer events, draw, inspector, bidirectional edit, workflow, graph, preview, components, autosave, import and standalone ZIP execution, page isolation, reviewed rename, atomic undo, draft recovery, legacy migration, project library, snapshots, concurrent-tab recovery, quota recovery, nested module execution, asset moves and standalone resource resolution.",
   );
 } finally {
   await browser?.close();

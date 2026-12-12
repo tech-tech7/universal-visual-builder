@@ -1,5 +1,12 @@
 # Changelog
 
+## Visual functions and synchronized editing
+
+- Added shape-to-button conversion, contextual event and target suggestions, reusable functions with ordered steps, workflow editing and removal, and sandbox testing before saving.
+- Added conditional numeric operations, live input mirroring, component, object and page scopes and an opt-in upgrade for the previous generated runtime. Fixed pointer entry handling and interaction state leaking between component instances.
+- Connected object selection to HTML, CSS and workflow source. Preserved mixed line endings and restored tracked selection after temporary syntax errors. Code-editor keyboard undo now applies the project transaction.
+- Kept design nodes mounted across selection and script-only updates. Added browser coverage and a downloadable example for the shared function and input workflow.
+
 ## Nested project files and portable assets
 
 - Added a folder-based file explorer, text file creation, local asset import, binary downloads and a media source picker. Existing flat projects open directly.

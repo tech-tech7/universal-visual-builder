@@ -1,3 +1,4 @@
+import { assetMime } from "./files.js";
 import { HTML, CSS } from "./source.js";
 import { resources, isExternal, textURL } from "./resources.js";
 const tags = new Set(
@@ -6,11 +7,53 @@ const tags = new Set(
   ),
 );
 const attrs = new Set(
-  "id class style title alt type placeholder value checked disabled required min max pattern name role width height viewBox d points fill stroke stroke-width x y x1 x2 y1 y2 cx cy r rx ry controls".split(
+  "id class style title alt type placeholder value checked disabled required min max pattern name role hidden width height viewBox d points fill stroke stroke-width x y x1 x2 y1 y2 cx cy r rx ry controls".split(
     " ",
   ),
 );
+// A design document only depends on the active markup, styles and media.
+// Selecting an object or editing app.js does not require recreating its DOM.
+const paintings = new WeakMap();
+export function invalidateCanvas(frame) {
+  paintings.delete(frame);
+}
 export function paint(frame, ix, files, selected, page = HTML) {
+  const doc = frame.contentDocument;
+  if (!doc?.body) return;
+  const sources = Object.entries(files).filter(
+    ([path]) => path === page || /\.(css|svg)$/i.test(path) || assetMime(path),
+  );
+  let painting = paintings.get(frame);
+  if (
+    !painting ||
+    painting.doc !== doc ||
+    painting.page !== page ||
+    painting.body !== ix.body ||
+    sources.length !== painting.sources.size ||
+    sources.some(([path, source]) => painting.sources.get(path) !== source)
+  ) {
+    paintings.delete(frame);
+    const warnings = projectCanvas(frame, ix, files, page);
+    const outline = doc.createElement("style");
+    doc.head.append(outline);
+    painting = {
+      warnings,
+      outline,
+      doc,
+      page,
+      body: ix.body,
+      sources: new Map(sources),
+    };
+    paintings.set(frame, painting);
+  }
+  const selector = selected ? "#" + globalThis.CSS.escape(selected) : "";
+  painting.outline.textContent = selector
+    ? selector +
+      " { outline: 2px solid #7557e4 !important; outline-offset: 2px !important; }"
+    : "";
+  return painting.warnings;
+}
+function projectCanvas(frame, ix, files, page) {
   const doc = frame.contentDocument;
   if (!doc?.body) return;
   doc.body.replaceChildren();
@@ -123,11 +166,6 @@ export function paint(frame, ix, files, selected, page = HTML) {
     }
   }
   for (const n of ix.body?.childNodes || []) project(n, doc.body);
-  const active = doc.getElementById(selected);
-  if (active) {
-    active.style.outline = "2px solid #7557e4";
-    active.style.outlineOffset = "2px";
-  }
   return [...res.warnings];
 }
 export const designDocument =

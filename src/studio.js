@@ -1,4 +1,5 @@
 import "./studio.css";
+import { logicPanel, workflowTitle } from "./logic-ui.js";
 import { openLibrary, SaveConflict } from "./library.js";
 import { libraryDialogs } from "./library-ui.js";
 import { Autosave } from "./autosave.js";
@@ -40,7 +41,6 @@ import {
   validate,
 } from "./project.js";
 import {
-  addFlow,
   deleteObject,
   deletionImpact,
   readFlows,
@@ -49,8 +49,20 @@ import {
   edges,
 } from "./program.js";
 import runtime from "./runtime.js?raw";
-import { tools, attribute, addObject, duplicate } from "./objects.js";
-import { paint, designDocument, previewDocument } from "./frames.js";
+import {
+  tools,
+  attribute,
+  addObject,
+  duplicate,
+  canMakeButton,
+  makeButton,
+} from "./objects.js";
+import {
+  paint,
+  invalidateCanvas,
+  designDocument,
+  previewDocument,
+} from "./frames.js";
 import { sourceEditor } from "./editor.js";
 import {
   $,
@@ -151,6 +163,7 @@ function activate(head, initial = false) {
 const closedFolders = new Set();
 function resetView() {
   closedFolders.clear();
+  interruptedSelection = undefined;
   editor.reset();
   selected = "";
   multiple.clear();
@@ -240,10 +253,19 @@ function paintCanvas() {
     design.warnings = [error.message];
   }
 }
+let interruptedSelection;
 function refresh(reconcile = true) {
   if (!Object.hasOwn(files(), pagePath)) pagePath = HTML;
   const previous = ix;
   updateIndex();
+  if (
+    ix.issues.length &&
+    !previous.issues.length &&
+    previous.page === pagePath
+  ) {
+    interruptedSelection = previous.objects.get(selected)?.key;
+  }
+  if (previous.page !== pagePath) interruptedSelection = undefined;
   const resolve = (id) => {
     if (ix.issues.length || previous.page !== pagePath) return "";
     const key = previous.objects.get(id)?.key;
@@ -253,6 +275,11 @@ function refresh(reconcile = true) {
   };
   selected = resolve(selected);
   multiple = new Set([...multiple].map(resolve).filter(Boolean));
+  if (!ix.issues.length && interruptedSelection) {
+    selected = ix.byKey.get(interruptedSelection)?.id || "";
+    if (selected) multiple.add(selected);
+    interruptedSelection = undefined;
+  }
   autosave?.update(history.current);
   render();
 }
@@ -265,6 +292,10 @@ function runAction(fn) {
     } else if (result) commit(result);
   });
 }
+function openInteraction(at) {
+  mode = "Logic";
+  render(at);
+}
 function setMode(m) {
   mode = m;
   render();
@@ -274,6 +305,7 @@ function setFile(path, offset) {
   file = path;
   if (path.toLowerCase().endsWith(".html") && path !== pagePath) {
     pagePath = path;
+    interruptedSelection = undefined;
     updateIndex();
     selected = "";
     multiple.clear();
@@ -297,6 +329,20 @@ function pick(id, extend = false, highlight = true) {
   ) {
     const o = object();
     if (!o) return;
+    if (file === JS) {
+      try {
+        const entries = readFlows(ix).entries;
+        const related =
+          entries.find((e) => e.flow.source === id) ||
+          entries.find((e) => e.flow.target === id);
+        if (related) {
+          editor.highlight(related.start, related.end);
+          return;
+        }
+      } catch {
+        /* Fall back to the HTML source. */
+      }
+    }
     if (file === CSS && ix.styles.has(id)) {
       const r = ix.styles.get(id)[0];
       editor.highlight(r.source.start.offset, r.source.end.offset);
@@ -329,10 +375,28 @@ const editor = sourceEditor(
           match = id;
     if (path === JS)
       try {
-        match = readFlows(ix).entries.find((e) => e.start <= at && e.end >= at)
-          ?.flow.source;
+        const { entries, functions } = readFlows(ix);
+        const entry = entries.find((e) => e.start <= at && at < e.end);
+        if (entry) {
+          const target = entry.fields.get("target")?.value;
+          match =
+            target && target.start <= at && at < target.end
+              ? entry.flow.target
+              : entry.flow.source;
+        } else {
+          const fn = [...functions.values()].find(
+            (f) => f.start <= at && at < f.end,
+          );
+          if (fn) {
+            const users = entries.filter(
+              (e) => e.flow.run === fn.name && ix.objects.has(e.flow.source),
+            );
+            if (users.length === 1) match = users[0].flow.source;
+          }
+        }
       } catch {}
-    if (match && match !== selected) pick(match, false, false);
+    if (match && ix.objects.has(match) && match !== selected)
+      pick(match, false, false);
   },
 );
 function status() {
@@ -391,7 +455,7 @@ function renderCode() {
   $("fileTabs").append(format);
   editor.open(file, files()[file]);
 }
-function render() {
+function render(editAt) {
   const visual = mode === "Design" || mode === "Split",
     code = mode === "Code" || mode === "Split";
   $("center").classList.toggle("split", mode === "Split");
@@ -422,7 +486,7 @@ function render() {
     ),
   );
   renderLeft();
-  renderInspector();
+  if (mode !== "Logic") renderInspector();
   renderDock();
   if (code) renderCode();
   if (visual) {
@@ -431,7 +495,7 @@ function render() {
     wireCanvas();
   }
   if (loadError) message = loadError;
-  if (mode === "Logic") renderLogic();
+  if (mode === "Logic") renderLogic(editAt);
   if (mode === "Graph") renderGraph();
   status();
 }
@@ -739,6 +803,95 @@ function renderInspector() {
     );
     return;
   }
+  const shortcuts = el("div", null, "source-links");
+  shortcuts.append(
+    btn(
+      "HTML",
+      () =>
+        showSource(
+          pagePath,
+          o.loc.startTag.startOffset,
+          o.loc.startTag.endOffset,
+        ),
+      "outline",
+    ),
+  );
+  const rule = ix.styles.get(o.id)?.at(-1);
+  if (rule)
+    shortcuts.append(
+      btn(
+        "CSS",
+        () => showSource(CSS, rule.source.start.offset, rule.source.end.offset),
+        "outline",
+      ),
+    );
+  let connected = [];
+  try {
+    connected = readFlows(ix).entries.filter(
+      (e) => e.flow.source === o.id || e.flow.target === o.id,
+    );
+  } catch {
+    /* Custom code remains available through the source editor. */
+  }
+  if (connected.length)
+    shortcuts.append(
+      btn(
+        "JS",
+        () => showSource(JS, connected[0].start, connected[0].end),
+        "outline",
+      ),
+    );
+  toolbar.after(shortcuts);
+  if (mode !== "Logic") {
+    const links = el("div", null, "stack");
+    if (canMakeButton(o))
+      links.append(
+        btn(
+          "Make button",
+          () => {
+            const revision = history.revision;
+            let label =
+              o.node.childNodes.map((n) => n.value).join("") || "Button";
+            modal(
+              "Convert shape to a button",
+              input("Button label", label, (v) => (label = v)),
+              el(
+                "p",
+                "Keep the shape and its ID. Enable keyboard activation with Enter and Space.",
+                "hint",
+              ),
+              btn(
+                "Convert to button",
+                safe(() => {
+                  commit(
+                    makeButton(files(), o.id, label, pagePath),
+                    o.id,
+                    revision,
+                  );
+                  $("modal").close();
+                }),
+                "primary",
+              ),
+            );
+          },
+          "list-item",
+          "button",
+        ),
+      );
+    for (const entry of connected)
+      links.append(
+        btn(
+          workflowTitle(entry.flow),
+          () => openInteraction(entry.start),
+          "list-item",
+          "logic",
+        ),
+      );
+    links.append(
+      btn("Add interaction", () => openInteraction(), "list-item", "logic"),
+    );
+    panel.append(section("Interactions", links));
+  }
   const canText =
     o.loc.endTag && !o.node.childNodes.some((c) => c.nodeName !== "#text");
   const content = [];
@@ -861,7 +1014,6 @@ function renderInspector() {
         "box",
       ),
       btn("Group selected", groupSelection, "list-item", "layers"),
-      btn("Add interaction", () => setMode("Logic"), "list-item", "logic"),
       btn("Inspect dependencies", () => setMode("Graph"), "list-item", "graph"),
     ),
   );
@@ -1357,6 +1509,7 @@ function wireCanvas() {
         background: "#7856cf24",
       });
     } else if (!d.locked) {
+      invalidateCanvas($("canvas"));
       if (d.resize) {
         d.hit.style.width = Math.max(8, d.w + dx) + "px";
         d.hit.style.height = Math.max(8, d.h + dy) + "px";
@@ -1364,6 +1517,7 @@ function wireCanvas() {
     }
   };
   doc.onpointercancel = () => {
+    invalidateCanvas($("canvas"));
     drag = null;
     render();
   };
@@ -1412,84 +1566,33 @@ function wireCanvas() {
     if (d.hit?.isConnected) paintCanvas();
   };
 }
-function renderLogic() {
-  const panel = $("special");
-  panel.replaceChildren(el("h2", "Visual workflows"));
-  let flows;
-  try {
-    flows = readFlows(ix);
-  } catch (e) {
-    panel.append(
-      el("p", e.message, "warn"),
-      btn("Edit JavaScript", () => setFile(JS), "outline"),
-    );
-    return;
-  }
-  const ids = [...ix.objects.keys()];
-  for (const { flow, start } of flows.entries) {
-    const line = el("div", null, "connection");
-    line.append(
-      btn(flow.source, () => pick(flow.source)),
-      el("span", flow.event + " → " + flow.action),
-      btn(flow.target, () => pick(flow.target)),
-      btn("Source", () => setFile(JS, start), "outline"),
-    );
-    panel.append(line);
-  }
-  if (!ids.length) {
-    panel.append(
-      el("p", "Draw an object to attach your first event.", "hint"),
-      btn("Open canvas", () => setMode("Design"), "outline"),
-    );
-    return;
-  }
-  const flow = {
-    source: selected || ids[0],
-    event: "click",
-    target: ids.at(-1),
-    action: "text",
-    value: "Hello",
-    variable: "counter",
-    initial: 0,
-    delta: 1,
-    condition: "always",
-  };
-  const sel = (label, key, values) =>
-    select(label, choices(values), flow[key], (v) => (flow[key] = v));
-  panel.append(
-    section(
-      "New workflow",
-      row(
-        sel("When object", "source", ids),
-        sel("Event", "event", [
-          "click",
-          "input",
-          "change",
-          "pointerenter",
-          "dblclick",
-        ]),
-      ),
-      row(
-        sel("Condition", "condition", ["always", "positive"]),
-        input("State variable", flow.variable, (v) => (flow.variable = v)),
-      ),
-      row(
-        input("Initial number", 0, (v) => (flow.initial = Number(v)), "number"),
-        input("Change by", 1, (v) => (flow.delta = Number(v)), "number"),
-      ),
-      row(
-        sel("Target object", "target", ids),
-        sel("Action", "action", ["text", "counter", "color", "toggle"]),
-      ),
-      input("Text or color value", flow.value, (v) => (flow.value = v)),
-      btn(
-        "Add workflow",
-        runAction(() => addFlow(files(), flow, pagePath)),
-        "primary",
-        "logic",
-      ),
-    ),
-  );
+function showSource(path, start, end = start) {
+  setFile(path);
+  editor.highlight(start, end);
+  editor.focus();
+}
+function renderLogic(editAt) {
+  const owner = history,
+    revision = history.revision,
+    page = pagePath;
+  logicPanel({
+    panel: $("special"),
+    inspector: $("inspector"),
+    ix,
+    files: files(),
+    selected,
+    editAt,
+    runtime,
+    test: (next) => preview(pagePath, next),
+    source: (start, end) => showSource(JS, start, end),
+    canvas: () => setMode("Design"),
+    commit: (next, id = selected) => {
+      if (owner !== history || page !== pagePath)
+        throw Error("Reopen the interaction on the current page.");
+      commit(next, id, revision);
+      if (id) multiple = new Set([id]);
+    },
+  });
 }
 function renderGraph() {
   const p = $("special"),
@@ -1529,7 +1632,7 @@ function renderGraph() {
   const list = el("div");
   for (const r of visible) {
     const line = el("div", null, "connection"),
-      jump = (id) => (ix.objects.has(id) ? pick(id) : setFile(id));
+      jump = (id) => (ix.objects.has(id) ? pick(id) : setFile(r.file, r.at));
     line.append(
       btn(r.from, () => jump(r.from)),
       el("span", "── " + r.kind + " →"),
@@ -1672,9 +1775,10 @@ $("fileInput").onchange = runLibrary(async (e) => {
     e.target.value = "";
   }
 });
-let previewPage = HTML;
-function preview(path = pagePath) {
-  const issues = analyze(files(), path).issues;
+let previewPage = HTML,
+  previewFiles;
+function preview(path = pagePath, candidate = files()) {
+  const issues = analyze(candidate, path).issues;
   if (issues.length)
     return notify("Repair the source before running this page. " + issues[0]);
   const frame = el("iframe");
@@ -1682,10 +1786,11 @@ function preview(path = pagePath) {
   frame.setAttribute("sandbox", "allow-scripts");
   const warnings = [];
   const doc = new DOMParser().parseFromString(
-    previewDocument(files(), path, warnings),
+    previewDocument(candidate, path, warnings),
     "text/html",
   );
   previewFrame = frame;
+  previewFiles = candidate;
   previewPage = path;
   const logger = doc.createElement("script");
   logger.textContent =
@@ -1699,14 +1804,28 @@ function preview(path = pagePath) {
     "document.addEventListener('click',e=>{const a=e.target.closest?.('a[href]');if(!a)return;const path=a.getAttribute('href');if(path.startsWith('#'))return;e.preventDefault();parent.postMessage({formaPage:path},'*')});";
   doc.body.append(nav);
   frame.srcdoc = "<!doctype html>" + doc.documentElement.outerHTML;
-  modal("Live preview", frame, logs);
+  modal(
+    candidate === files() ? "Live preview" : "Test workflow · unsaved changes",
+    frame,
+    logs,
+  );
 }
+$("modal").addEventListener("close", () => {
+  if ($("modal").open) return;
+  previewFiles = undefined;
+  previewFrame = undefined;
+  $("modalContent").replaceChildren();
+});
 window.addEventListener("message", (e) => {
   if (e.source !== previewFrame?.contentWindow || !$("modal").open) return;
   if (typeof e.data?.formaPage === "string") {
     const path = resolveFile(previewPage, e.data.formaPage);
-    if (Object.hasOwn(files(), path) && path.toLowerCase().endsWith(".html")) {
-      safe(preview)(path);
+    if (
+      path &&
+      Object.hasOwn(previewFiles, path) &&
+      path.toLowerCase().endsWith(".html")
+    ) {
+      safe(preview)(path, previewFiles);
     } else
       notify(
         "Preview supports local project pages. External links run in exported apps.",
@@ -1812,6 +1931,23 @@ function setup() {
   new ResizeObserver(() => {
     if (["Design", "Split"].includes(mode)) sizeBoard();
   }).observe($("stage"));
+  // A local CodeMirror undo must never split an HTML/CSS/JS transaction.
+  $("editor").addEventListener(
+    "keydown",
+    (e) => {
+      if (
+        !(e.ctrlKey || e.metaKey) ||
+        e.altKey ||
+        !["z", "y"].includes(e.key.toLowerCase())
+      )
+        return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.shiftKey || e.key.toLowerCase() === "y") redo();
+      else undo();
+    },
+    true,
+  );
   window.addEventListener("keydown", (e) => {
     if (
       $("modal").open ||
