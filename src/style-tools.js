@@ -192,3 +192,22 @@ export function keyframe(files, id, settings, page = HTML) {
   declarations(rule, props);
   return writeSheet(files, ix.sheet);
 }
+
+// Move only one property. Other tracks at the same instant stay in place.
+export function moveKey(files, id, prop, from, to, page = HTML) {
+  const ix = editable(files, page),
+    { frames, group } = timeline(ix, id);
+  if (!Number.isInteger(to) || to < 0 || to > 100 || from === to)
+    throw Error("Choose another integer percentage between 0 and 100.");
+  const source = frames.get(from),
+    decls = source?.nodes.filter((n) => n.type === "decl" && n.prop === prop);
+  if (decls?.length !== 1)
+    throw Error("Select an existing, unambiguous track key.");
+  const target = frames.get(to) || styleRule(group, to + "%");
+  if (target.nodes?.some((n) => n.type === "decl" && n.prop === prop))
+    throw Error("A key on this track already exists at " + to + "%.");
+  target.append(decls[0].clone());
+  decls[0].remove();
+  if (!source.nodes.length) source.remove();
+  return writeSheet(files, ix.sheet);
+}

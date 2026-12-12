@@ -14,7 +14,10 @@ export function breakpointStyle(files, id, width, prop, value, page = HTML) {
     throw Error("Choose an object with a simple CSS ID.");
   requireSinglePage(ix, id, CSS);
   const media = breakpointGroup(ix.sheet, width);
-  declarations(styleRule(media, "#" + id), { [prop]: value });
+  const rule = styleRule(media, "#" + id);
+  declarations(rule, { [prop]: value });
+  if (!rule.nodes.length) rule.remove();
+  if (!media.nodes.length) media.remove();
   return writeSheet(files, ix.sheet);
 }
 export function breakpointGroup(sheet, width) {

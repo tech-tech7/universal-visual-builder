@@ -150,3 +150,23 @@ test("unsupported source timing and empty breakpoint values never become silent 
   );
   assert.match(files[CSS], /animation-duration: 2s/);
 });
+
+test("retiming a property preserves siblings, refuses collisions and is reversible", async () => {
+  const { moveKey } = await import("../src/style-tools.js");
+  const settings = {
+    duration: 800,
+    easing: "linear",
+    repeat: true,
+    at: 0,
+    prop: "opacity",
+    value: "0",
+  };
+  let files = keyframe(fixture().files, id, settings);
+  files = keyframe(files, id, { ...settings, prop: "color", value: "blue" });
+  files = keyframe(files, id, { ...settings, at: 90, value: "1" });
+  assert.throws(() => moveKey(files, id, "opacity", 0, 90), /already/);
+  files = moveKey(files, id, "opacity", 0, 40);
+  const { frames } = timeline(analyze(files), id);
+  assert.equal(frames.get(0).first.prop, "color");
+  assert.equal(frames.get(40).first.prop, "opacity");
+});

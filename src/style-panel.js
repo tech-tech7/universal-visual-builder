@@ -1,3 +1,10 @@
+import {
+  selectorWeight,
+  rankCandidates,
+  inheritedProperty,
+  numericParts,
+  compoundValue,
+} from "./css-analysis.js";
 import postcss from "postcss";
 import {
   $,
@@ -22,6 +29,7 @@ import {
   variantSelector,
   timeline,
   keyframe,
+  moveKey,
 } from "./style-tools.js";
 
 const control = (label) => label.lastElementChild;
@@ -60,19 +68,22 @@ function cssRules(doc) {
         walk(
           rule.cssRules,
           file,
-          rule.conditionText
-            ? [
-                ...conditions,
-                {
-                  text: rule.conditionText,
-                  active: rule.media
-                    ? doc.defaultView.matchMedia(rule.conditionText).matches
-                    : rule.constructor.name === "CSSSupportsRule"
-                      ? CSS.supports(rule.conditionText)
-                      : null,
-                },
-              ]
-            : conditions,
+          !rule.conditionText &&
+            /Layer|Scope|Container|StyleRule/.test(rule.constructor.name)
+            ? [...conditions, { text: rule.constructor.name, active: null }]
+            : rule.conditionText
+              ? [
+                  ...conditions,
+                  {
+                    text: rule.conditionText,
+                    active: rule.media
+                      ? doc.defaultView.matchMedia(rule.conditionText).matches
+                      : rule.constructor.name === "CSSSupportsRule"
+                        ? CSS.supports(rule.conditionText)
+                        : null,
+                  },
+                ]
+              : conditions,
         );
     }
   }
@@ -96,20 +107,68 @@ function cascade(node, prop, rules) {
   box.append(el("strong", "Computed · " + computed(node)));
   if (node.parentElement)
     box.append(el("span", "Parent · " + computed(node.parentElement)));
+  let inherits = inheritedProperty(prop);
   for (let n = node; n; n = n.parentElement) {
-    const add = (style, source, conditions = []) => {
+    const entries = [];
+    function add(style, source, conditions = [], selector) {
       const value = style?.getPropertyValue(prop);
       if (!value) return;
-      const ancestor = n === node ? "" : "Ancestor " + n.localName + " · ";
+      const weight = selector
+        ? selectorWeight(selector, (s) => n.matches(s))
+        : [0, 0, 0];
+      entries.push({
+        value,
+        source,
+        conditions,
+        weight,
+        inline: !selector,
+        important: !!style.getPropertyPriority(prop),
+        inactive: conditions.some((c) => c.active === false),
+        uncertain: conditions.some((c) => c.active === null),
+      });
+    }
+    add(n.style, "inline");
+    for (const { rule, file, conditions } of rules) {
+      if (!rule.style?.getPropertyValue(prop)) continue;
+      try {
+        if (n.matches(rule.selectorText))
+          add(
+            rule.style,
+            file + " · " + rule.selectorText,
+            conditions,
+            rule.selectorText,
+          );
+      } catch {
+        continue;
+      }
+    }
+    const winner = rankCandidates(entries);
+    for (const entry of entries) {
+      const { weight, value, important, conditions, source, inline } = entry;
+      const outcome = entry.inactive
+        ? "Inactive"
+        : winner === null
+          ? "Conditional"
+          : entry !== winner
+            ? "Overridden"
+            : n === node
+              ? "Leading author rule"
+              : inherits
+                ? "Inheritance candidate"
+                : "Ancestor only";
+      const score = inline ? "inline" : weight ? weight.join("-") : "unknown";
       const line = el(
         "div",
-        ancestor +
+        (n === node ? "" : n.localName + " · ") +
           source +
           " → " +
           value +
-          (style.getPropertyPriority(prop) ? " !important" : ""),
+          (important ? " !important" : ""),
         "rule-match",
       );
+      line.prepend(el("small", outcome + " · " + score));
+      if (entry === winner && (n === node || inherits))
+        line.classList.add("leading");
       for (const { text, active } of conditions)
         line.append(
           el(
@@ -120,17 +179,13 @@ function cascade(node, prop, rules) {
           ),
         );
       box.append(line);
-    };
-    add(n.style, "inline");
-    for (const { rule, file, conditions } of rules) {
-      let match = false;
-      try {
-        match = n.matches(rule.selectorText);
-      } catch {
-        continue;
-      }
-      if (match) add(rule.style, file + " · " + rule.selectorText, conditions);
     }
+    if (winner)
+      inherits =
+        (n === node || inherits) &&
+        (winner.value === "inherit" ||
+          (winner.value === "unset" && inheritedProperty(prop)));
+    if (winner === null) inherits = false;
   }
   return box;
 }
@@ -207,6 +262,61 @@ export function styleDialog(ctx, initial = {}) {
     "currentColor",
     ...Array.from(tokens, (t) => "var(" + t + ")"),
   ]);
+  const partsPanel = el("div", null, "css-parts");
+  function components() {
+    const raw = control(value).value,
+      parts = numericParts(raw);
+    partsPanel.replaceChildren();
+    if (!parts.length) return;
+    const units = [
+      "",
+      "px",
+      "%",
+      "em",
+      "rem",
+      "vw",
+      "vh",
+      "dvh",
+      "ch",
+      "fr",
+      "deg",
+      "turn",
+      "rad",
+      "ms",
+      "s",
+    ];
+    function update() {
+      try {
+        control(value).value = compoundValue(raw, parts);
+        error.textContent = "";
+      } catch (e) {
+        error.textContent = e.message;
+      }
+    }
+    parts.slice(0, 24).forEach((part, i) => {
+      const field = input("Part " + (i + 1), part.number, () => {});
+      control(field).oninput = () => {
+        part.number = control(field).value;
+        update();
+      };
+      const u = select(
+        "Unit " + (i + 1),
+        choices([...new Set([...units, part.unit])]),
+        part.unit,
+        (v) => {
+          part.unit = v;
+          update();
+        },
+      );
+      const partBox = el("div");
+      partBox.append(
+        el("small", part.context || "Value " + (i + 1)),
+        row(field, u),
+      );
+      partsPanel.append(partBox);
+    });
+  }
+  control(value).oninput = components;
   const unit = select(
     "Unit",
     [
@@ -221,12 +331,16 @@ export function styleDialog(ctx, initial = {}) {
       else if (v)
         error.textContent = "Enter one number before choosing a unit.";
       control(unit).value = "";
+      components();
     },
   );
   const color = input(
     "Color",
     "#664bc4",
-    (v) => (control(value).value = v),
+    (v) => {
+      control(value).value = v;
+      components();
+    },
     "color",
   );
   const detail = el("div"),
@@ -281,7 +395,7 @@ export function styleDialog(ctx, initial = {}) {
         const decl = rule.nodes
           .filter((d) => d.type === "decl" && d.prop === opts.prop)
           .at(-1);
-        if (decl) control(value).value = decl.value;
+        if (decl) control(value).value = decl.raws.value?.raw ?? decl.value;
         detail.append(
           btn(
             "View rule · line " + rule.source.start.line,
@@ -297,6 +411,7 @@ export function styleDialog(ctx, initial = {}) {
           ),
         );
       }
+      components();
       if (/^#[0-9a-f]{6}$/i.test(control(value).value))
         control(color).value = control(value).value;
       detail.prepend(
@@ -347,6 +462,7 @@ export function styleDialog(ctx, initial = {}) {
     row(prop, value),
     names,
     vars,
+    partsPanel,
     row(
       color,
       unit,
@@ -365,7 +481,7 @@ export function styleDialog(ctx, initial = {}) {
     detail,
     el(
       "p",
-      "Computed values follow the current canvas. Matching rules include ancestor candidates in source order. Use Preview to test hover and focus.",
+      "Ranked by importance, inline style, specificity and order. Computed values include browser defaults and animation. Test hover and focus in Preview.",
       "hint",
     ),
   );
@@ -503,21 +619,55 @@ export function animationPanel(ctx, previous, remember) {
     control(at).value = control(rail).value;
     load(true);
   };
+  const lanes = new Map();
   for (const percent of [...frames.keys()].sort((a, b) => a - b)) {
-    const b = btn(
-      percent + "%",
-      () => {
-        control(at).value = percent;
-        load(true);
-      },
-      "outline",
-    );
-    b.title = frames
-      .get(percent)
-      .nodes.map((n) => n.toString())
-      .join("\n");
-    marks.append(b);
+    for (const declaration of frames.get(percent).nodes) {
+      if (declaration.type !== "decl") continue;
+      const property = declaration.prop;
+      if (!lanes.has(property)) {
+        const lane = el("div", null, "track-lane");
+        lane.append(el("strong", property));
+        lanes.set(property, lane);
+        marks.append(lane);
+      }
+      const b = btn(
+        percent + "%",
+        () => {
+          control(at).value = percent;
+          control(prop).value = property;
+          load(true);
+        },
+        "outline",
+      );
+      b.title = declaration.toString();
+      lanes.get(property).append(b);
+    }
   }
+  const destination = field("Move key to (%)", "", "number");
+  if (frames.size)
+    marks.append(
+      row(
+        destination,
+        btn(
+          "Move key",
+          attempt(error, () => {
+            const target = control(destination).valueAsNumber,
+              property = control(prop).value;
+            const next = moveKey(
+              files,
+              o.id,
+              property,
+              control(at).valueAsNumber,
+              target,
+              ix.page,
+            );
+            remember({ prop: property, at: target });
+            save(next);
+          }),
+          "outline",
+        ),
+      ),
+    );
   function update(remove) {
     const settings = {
       at: control(at).valueAsNumber,

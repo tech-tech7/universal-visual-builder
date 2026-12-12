@@ -1338,3 +1338,46 @@ aside {
   font-size: 11px;
   cursor: pointer;
 }
+
+.css-parts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(134px, 1fr));
+  gap: 4px;
+  max-height: 172px;
+  overflow: auto;
+}
+.css-parts > div {
+  border-radius: 6px;
+  background: #f7f6fb;
+  padding: 5px 8px;
+}
+.css-parts small {
+  color: var(--violet);
+  overflow-wrap: anywhere;
+}
+.rule-match.leading {
+  border-left: 3px solid var(--violet);
+  padding-left: 9px;
+}
+.rule-match.leading small {
+  color: var(--violet);
+}
+
+.track-lane {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  flex: 1 0 100%;
+  border-left: 2px solid #af9de4;
+  padding: 4px 7px;
+  background: #faf9fd;
+}
+.track-lane strong {
+  font-size: 11px;
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+.keymarks > .row {
+  flex: 1 0 100%;
+}

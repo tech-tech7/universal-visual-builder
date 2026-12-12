@@ -193,6 +193,7 @@ const sketch = vectorTool(
 );
 function resetView() {
   blocksState = null;
+  responsiveWidth = 0;
   leftCache = null;
   closedFolders.clear();
   layers.closed.clear();
@@ -336,6 +337,7 @@ function openInteraction(at) {
   render(at);
 }
 function setMode(m) {
+  responsiveWidth = 0;
   if (m !== "Logic") blocksState = null;
   sketch.reset();
   mode = m;
@@ -343,6 +345,7 @@ function setMode(m) {
   if (m === "Code") editor.focus();
 }
 function setFile(path, offset) {
+  responsiveWidth = 0;
   file = path;
   if (path.toLowerCase().endsWith(".html") && path !== pagePath) {
     pagePath = path;
@@ -739,18 +742,39 @@ function renderLeft() {
       }),
     );
 }
+let responsiveWidth = 0;
 function cssField(label, prop, fallback = "", options) {
-  const value =
-    ix.styles
-      .get(selected)
-      ?.at(-1)
-      ?.nodes?.filter((n) => n.prop === prop)
-      .at(-1)?.value ?? fallback;
+  const base = ix.styles.get(selected)?.at(-1);
+  const group = responsiveWidth
+    ? ix.sheet.nodes.find(
+        (n) =>
+          n.type === "atrule" &&
+          n.name === "media" &&
+          n.params === "(max-width: " + responsiveWidth + "px)",
+      )
+    : null;
+  const rule = responsiveWidth
+    ? group?.nodes?.find(
+        (n) => n.type === "rule" && n.selector === "#" + selected,
+      )
+    : base;
+  const read = (r) =>
+    r?.nodes?.filter((n) => n.type === "decl" && n.prop === prop).at(-1)?.value;
+  const value = read(rule) ?? (responsiveWidth ? "" : fallback);
   const update = safe((v) => {
     if (v.trim() && !globalThis.CSS.supports(prop, v))
       throw Error("Invalid " + prop + " value. Check CSS syntax and units.");
     commit(
-      setStyles(files(), selected, { [prop]: v.trim() || null }, pagePath),
+      responsiveWidth
+        ? breakpointStyle(
+            files(),
+            selected,
+            responsiveWidth,
+            prop,
+            v.trim() || null,
+            pagePath,
+          )
+        : setStyles(files(), selected, { [prop]: v.trim() || null }, pagePath),
     );
   });
   if (options)
@@ -763,7 +787,10 @@ function cssField(label, prop, fallback = "", options) {
       value,
       update,
     );
-  return input(label, value, update);
+  const field = input(label, value, update);
+  if (responsiveWidth)
+    field.lastElementChild.placeholder = read(base) ?? fallback;
+  return field;
 }
 function layoutPanel() {
   const choose = (label, prop, options) =>
@@ -1060,6 +1087,45 @@ function renderInspector() {
       ),
     );
   toolbar.after(shortcuts);
+  if (mode === "Design" || mode === "Split") {
+    const options = [
+      ...new Set([
+        390,
+        600,
+        768,
+        viewport,
+        ...ix.sheet.nodes
+          .filter((n) => n.name === "media")
+          .map((n) => Number(n.params.match(/^\(max-width: (\d+)px\)$/)?.[1]))
+          .filter((n) => n >= 200 && n <= 4000),
+      ]),
+    ].sort((a, b) => a - b);
+    const target = select(
+      "Inspector CSS scope",
+      [
+        ["0", "Base rule"],
+        ...options.map((w) => [String(w), "Up to " + w + "px"]),
+      ],
+      String(responsiveWidth),
+      (v) => {
+        const width = Number(v);
+        if (width) setViewport(width);
+        responsiveWidth = width;
+        renderInspector();
+      },
+    );
+    shortcuts.after(target);
+    if (responsiveWidth)
+      target.after(
+        el(
+          "p",
+          "Editing the " +
+            responsiveWidth +
+            "px override in Transform, Appearance and Layout. Blank fields use the cascade. Drag handles edit the base rule.",
+          "hint",
+        ),
+      );
+  }
   shortcuts.append(
     btn(
       "Style editor",
@@ -1655,6 +1721,7 @@ function confirmDelete() {
 }
 let boardHeight = 640;
 function setViewport(v) {
+  responsiveWidth = 0;
   viewport = v;
   factor = 1;
   render();

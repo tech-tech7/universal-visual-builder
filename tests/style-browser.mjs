@@ -43,6 +43,20 @@ export async function checkStyles(browser, base, root) {
       /Computed · rgb\(18, 52, 86\)/,
     );
     assert.equal(await text.evaluate((n) => n === window.testOriginal), true);
+    assert.match(
+      await page.locator(".cascade").innerText(),
+      /Leading author rule · 0-1-0/,
+    );
+    await edit("CSS property", "padding");
+    await field("CSS value").fill("clamp(1px, 2vw, 15px) 1rem");
+    await field("Part 3").fill("18");
+    await field("Unit 4").selectOption("em");
+    assert.equal(
+      await field("CSS value").inputValue(),
+      "clamp(1px, 2vw, 18px) 1em",
+    );
+    await click("Apply CSS");
+    await edit("CSS property", "color");
     await field("Pseudo-state").selectOption(":hover");
     await field("CSS value").fill("red");
     await click("Apply CSS");
@@ -86,6 +100,17 @@ export async function checkStyles(browser, base, root) {
       await style(canvas.locator("#container-1"), "grid-template-columns"),
       /px \d+px/,
     );
+    await field("Inspector CSS scope").selectOption("390");
+    await edit("Grid columns", "1fr");
+    assert.doesNotMatch(
+      await style(canvas.locator("#container-1"), "grid-template-columns"),
+      /px .*px/,
+    );
+    await click("Desktop");
+    assert.match(
+      await style(canvas.locator("#container-1"), "grid-template-columns"),
+      /px .*px/,
+    );
     await page.locator(".motion summary").click();
     await field("Key value").fill("0.2");
     await field("Easing").fill("linear");
@@ -93,6 +118,12 @@ export async function checkStyles(browser, base, root) {
     await edit("Key (%)", "100");
     await field("Key value").fill("1");
     await click("Set key");
+    await field("Move key to (%)").fill("85");
+    await click("Move key");
+    await click("85%");
+    assert.equal(await field("Key value").inputValue(), "1");
+    await field("Move key to (%)").fill("100");
+    await click("Move key");
     await click("Replay");
     await click("Pause");
     await field("Scrub animation").fill("50");
