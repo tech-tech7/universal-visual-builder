@@ -14,6 +14,11 @@ export function newKeyAttribute() {
 // per cached page, independently of the undo stack.
 const recent = new Map();
 
+// An already-decoded BOM would otherwise open the body before the doctype.
+// One ignored space keeps every source offset in the original coordinate system.
+export const htmlInput = (source) =>
+  source.startsWith("\uFEFF") ? " " + source.slice(1) : source;
+
 export function indexDocument(page, source) {
   const cached = recent.get(page);
   if (cached && cached.source === source) return cached.index;
@@ -24,7 +29,7 @@ export function indexDocument(page, source) {
   const ids = new Set(),
     keys = new Set(),
     byKey = new Map();
-  const doc = parse(source, {
+  const doc = parse(htmlInput(source), {
     sourceCodeLocationInfo: true,
     onParseError(e) {
       if (e.code !== "missing-doctype")

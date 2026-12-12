@@ -1,3 +1,4 @@
+import { scriptsOf, inlineEdit } from "./import-site.js";
 import {
   javascriptView,
   resolve,
@@ -195,7 +196,25 @@ export function blocksUI({
   const workspace = el("div", null, "logic-workspace");
   panel.replaceChildren(workspace);
   inspector.replaceChildren();
+  const scripts = scriptsOf(ix);
+  const inline = scripts.filter((s) => s.key);
+  const names = [
+    ...Object.keys(files).filter((p) => /\.m?js$/i.test(p)),
+    ...inline.map((s) => s.key),
+  ];
+  if (!names.includes(state.file)) {
+    state.file = "app.js";
+    state.route = [];
+  }
   const file = state.file;
+  const embedded = inline.find((s) => s.key === file);
+  const draft = embedded
+    ? { [file]: files[ix.page].slice(embedded.start, embedded.end) }
+    : files;
+  const jump = (start, end = start) =>
+    embedded
+      ? reveal(ix.page, embedded.start + start, embedded.start + end)
+      : reveal(file, start, end);
   const header = el("div", null, "logic-title");
   header.append(
     el("h2", "JavaScript blocks"),
@@ -203,23 +222,30 @@ export function blocksUI({
   );
   workspace.append(
     header,
-    select(
-      "Script file",
-      choices(Object.keys(files).filter((p) => /\.m?js$/i.test(p))),
-      file,
-      (v) => reload(v),
-    ),
+    select("Script file", choices(names), file, (v) => reload(v)),
   );
   let view;
   try {
-    view = javascriptView(files[file], file);
+    view = javascriptView(
+      draft[file],
+      file,
+      embedded && embedded.type !== "module" ? "script" : undefined,
+    );
   } catch (e) {
     workspace.append(
       el("p", e.message, "warn"),
-      btn("Repair in Code", () => reveal(file, 0), "primary"),
+      btn("Repair in Code", () => jump(0), "primary"),
     );
     return;
   }
+  if (!embedded && !scripts.some((s) => s.source === file))
+    workspace.append(
+      el(
+        "p",
+        "This script is not directly linked from the page. It may be imported by another script.",
+        "hint",
+      ),
+    );
   const { text, ast } = view;
   const resolved = resolve(ast, state.route);
   if (!isNode(resolved)) state.route = [];
@@ -253,11 +279,7 @@ export function blocksUI({
       section(
         node.type + " · line " + node.loc.start.line,
         src,
-        btn(
-          "Reveal source",
-          () => reveal(file, node.start, node.end),
-          "outline",
-        ),
+        btn("Reveal source", () => jump(node.start, node.end), "outline"),
       ),
       tools,
       msg,
@@ -272,7 +294,10 @@ export function blocksUI({
     function review(change) {
       clear();
       try {
-        const result = changeBlock(files, view, path, change);
+        const result = changeBlock(draft, view, path, change);
+        const candidate = embedded
+          ? inlineEdit(files, ix, embedded, result.files[file])
+          : result.files;
         if (result.files[file] === text) throw Error("No change to apply.");
         const diff = section("Review change");
         if (result.old)
@@ -287,7 +312,7 @@ export function blocksUI({
                 const old = state.route;
                 if (change.kind === "remove") state.route = path.slice(0, -2);
                 try {
-                  commit(result.files);
+                  commit(candidate);
                 } catch (e) {
                   state.route = old;
                   throw e;

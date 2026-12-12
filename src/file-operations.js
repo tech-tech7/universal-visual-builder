@@ -1,3 +1,4 @@
+import { htmlInput } from "./documents.js";
 import { parse } from "parse5";
 import postcss from "postcss";
 import { rewriteCssUrls } from "./css-urls.js";
@@ -94,7 +95,7 @@ function html(source, rewrite) {
     for (const child of (n.content || n).childNodes || []) walk(child);
   }
   const errors = [];
-  const root = parse(source, {
+  const root = parse(htmlInput(source), {
     sourceCodeLocationInfo: true,
     onParseError(error) {
       if (error.code !== "missing-doctype") errors.push(error);

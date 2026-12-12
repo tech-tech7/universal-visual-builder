@@ -84,9 +84,13 @@ export async function checkStyles(browser, base, root) {
     await field("Variant name").fill("accent");
     await click("Use variant");
     assert.equal(await field("Variant value").inputValue(), "var(--brand)");
+
     await field("Variant value").fill("plum");
     await click("Save shared variant");
     await edit("Instance text override", "Second");
+    const liveInstance = await component(canvas, 1).elementHandle();
+    await edit("X", "220px");
+    assert.equal(await liveInstance.evaluate((n) => n.isConnected), true);
     for (const i of [1, 2])
       assert.equal(
         await style(component(canvas, i), "background-color"),

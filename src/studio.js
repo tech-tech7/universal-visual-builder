@@ -1,3 +1,4 @@
+import { openHTML, linkResource, scriptsOf } from "./import-site.js";
 import previewForms from "./preview-forms.js?raw";
 import { blocksUI } from "./blocks-ui.js";
 import { assetLibrary, showAudit, find } from "./navigator.js";
@@ -531,15 +532,15 @@ function render(editAt) {
       ),
     ),
   );
-  if (visual) sizeBoard();
+  if (visual) {
+    sizeBoard();
+    paintCanvas();
+  }
   renderLeft();
   if (mode !== "Logic") renderInspector();
   renderDock();
   if (code) renderCode();
-  if (visual) {
-    paintCanvas();
-    wireCanvas();
-  }
+  if (visual) wireCanvas();
   if (loadError) message = loadError;
   if (mode === "Logic") renderLogic(editAt);
   if (mode === "Graph") renderGraph();
@@ -1006,6 +1007,26 @@ function renderInspector() {
           },
         ),
         btn("Add page", pageDialog, "list-item", "file"),
+        ...(!scriptsOf(ix).some((s) => s.source === JS)
+          ? [
+              btn(
+                "Link app.js",
+                runAction(() => linkResource(files(), ix, JS)),
+                "list-item",
+                "code",
+              ),
+            ]
+          : []),
+        ...(design.warnings?.some((w) => w.includes("Link styles.css"))
+          ? [
+              btn(
+                "Link styles.css",
+                runAction(() => linkResource(files(), ix, CSS)),
+                "list-item",
+                "file",
+              ),
+            ]
+          : []),
         btn("Project settings", projectMenu, "list-item", "settings"),
       ),
     );
@@ -2052,7 +2073,7 @@ function renderLogic(editAt) {
       if (id) multiple = new Set([id]);
     },
   };
-  if (blocksState && Object.hasOwn(files(), blocksState.file)) {
+  if (blocksState) {
     blocksUI({
       ...context,
       state: blocksState,
@@ -2243,7 +2264,12 @@ $("fileInput").onchange = runLibrary(async (e) => {
     const f = e.target.files[0];
     if (!f) return;
     if (f.size > maxArchiveBytes) throw Error("Archive exceeds 8 MB.");
-    await openNew(await openArchive(await f.arrayBuffer()));
+    const bytes = await f.arrayBuffer();
+    await openNew(
+      /\.html?$/i.test(f.name)
+        ? openHTML(f.name, bytes)
+        : await openArchive(bytes),
+    );
     notify("Project opened.");
   } finally {
     e.target.value = "";

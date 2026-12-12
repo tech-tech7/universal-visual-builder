@@ -1,3 +1,4 @@
+import { checkImport } from "./import-browser.mjs";
 import { checkApps } from "./apps-browser.mjs";
 import { checkLarge } from "./large-browser.mjs";
 import { checkNodes } from "./nodes-browser.mjs";
@@ -66,6 +67,7 @@ const executablePath =
 let browser;
 try {
   browser = await chromium.launch({ executablePath });
+  await checkImport(browser, base);
   await checkApps(browser, base, exported);
   await checkDesign(browser, base);
   await checkLarge(browser, base);

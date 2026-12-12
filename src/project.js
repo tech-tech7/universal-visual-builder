@@ -1,3 +1,4 @@
+import { importSite } from "./import-site.js";
 import { relativePath, validateFiles } from "./files.js";
 import { packFiles, unpackFiles } from "./zip.js";
 import { HTML, CSS, JS, escapeText, editable, analyze } from "./source.js";
@@ -186,5 +187,5 @@ export async function archive(project) {
   return packFiles(project);
 }
 export async function openArchive(bytes) {
-  return validate(await unpackFiles(bytes));
+  return validate(importSite(await unpackFiles(bytes)));
 }

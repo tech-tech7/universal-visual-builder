@@ -280,12 +280,15 @@ function shape(node, skip) {
     return typeof v === "bigint" ? String(v) : v;
   });
 }
-export function javascriptView(text, path) {
+export function javascriptView(text, path, mode) {
   if (!/\.m?js$/i.test(path)) throw Error("Choose a JavaScript file.");
   return {
     text,
     path,
-    ast: parseProgram(text, /\.mjs$/i.test(path) ? "module" : undefined),
+    ast: parseProgram(
+      text,
+      mode ?? (/\.mjs$/i.test(path) ? "module" : undefined),
+    ),
   };
 }
 function operatorRange(text, n) {

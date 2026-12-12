@@ -72,6 +72,12 @@ export async function checkLarge(browser, base) {
         timing.style +
         " ms",
     );
+    const original = await canvas.locator("#row-999").elementHandle();
+    const text = page.getByLabel("Text", { exact: true });
+    await text.fill("New value");
+    await text.press("Tab");
+    assert.equal(await canvas.locator("#row-0").textContent(), "New value");
+    assert.equal(await original.evaluate((n) => n.isConnected), true);
     await saved(page);
     assert.deepEqual(errors, []);
   } finally {
