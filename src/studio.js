@@ -1,3 +1,16 @@
+import {
+  mobile,
+  mobilePanels,
+  closeDrawers,
+  renderPath,
+  revealLayer,
+} from "./selection-ui.js";
+import {
+  layerName,
+  inlineStyles,
+  inlineValue,
+  addLayerID,
+} from "./selection.js";
 import { slotPanel } from "./slot-panel.js";
 import { contract } from "./slots.js";
 import { readPath, pointEdit, vectorOverlay } from "./vector-points.js";
@@ -83,6 +96,8 @@ import {
 } from "./objects.js";
 import {
   paint,
+  canvasHit,
+  canvasNode,
   invalidateCanvas,
   designDocument,
   previewDocument,
@@ -94,6 +109,8 @@ import {
   btn,
   section,
   input,
+  sourceField,
+  sourceValue,
   select,
   row,
   choices,
@@ -130,7 +147,7 @@ let history = new History(blank()),
   mode = "Design",
   tab = "Insert",
   file = HTML;
-let viewport = 960,
+let viewport = mobile.matches ? 390 : 960,
   factor = 1,
   scale = 1,
   grid = true,
@@ -145,7 +162,15 @@ let pagePath = HTML,
   panX = 0,
   panY = 0;
 const files = () => history.current.files;
-const object = () => ix.objects.get(selected);
+const object = () => ix.objects.get(selected) ?? ix.layers.get(selected);
+const liveLayer = (ref) => canvasNode($("canvas"), ref);
+
+function applyGeometry(ref, props) {
+  const o = ix.layers.get(ref);
+  if (!o?.id || Object.keys(props).some((prop) => inlineValue(o, prop) != null))
+    return inlineStyles(files(), ref, props, pagePath);
+  return setStyles(files(), ref, props, pagePath);
+}
 const safe =
   (fn) =>
   (...args) => {
@@ -196,6 +221,7 @@ const sketch = vectorTool(
   }),
 );
 function resetView() {
+  closeDrawers();
   blocksState = null;
   responsiveWidth = 0;
   editingPath = null;
@@ -314,7 +340,7 @@ function refresh(reconcile = true) {
     const key = previous.objects.get(id)?.key;
     if (reconcile && key) return ix.byKey.get(key)?.id || "";
     if (reconcile && previous.body !== ix.body) return "";
-    return ix.objects.has(id) ? id : "";
+    return ix.layers.has(id) ? id : "";
   };
   selected = resolve(selected);
   multiple = new Set([...multiple].map(resolve).filter(Boolean));
@@ -342,6 +368,7 @@ function openInteraction(at) {
   render(at);
 }
 function setMode(m) {
+  closeDrawers();
   responsiveWidth = 0;
   if (m !== "Logic") blocksState = null;
   sketch.reset();
@@ -350,6 +377,7 @@ function setMode(m) {
   if (m === "Code") editor.focus();
 }
 function setFile(path, offset) {
+  closeDrawers();
   responsiveWidth = 0;
   file = path;
   if (path.toLowerCase().endsWith(".html") && path !== pagePath) {
@@ -364,6 +392,7 @@ function setFile(path, offset) {
   if (offset != null) editor.highlight(offset, offset);
 }
 function pick(id, extend = false, highlight = true) {
+  if (!ix.objects.has(id) || !ix.objects.has(selected)) extend = false;
   if (!extend) multiple.clear();
   else if (selected) multiple.add(selected);
   selected = id;
@@ -412,8 +441,8 @@ const editor = sourceEditor(
     if (ix.issues.length) return;
     let match;
     if (path === pagePath)
-      for (const o of ix.objects.values())
-        if (o.loc.startOffset <= at && at < o.loc.endOffset) match = o.id;
+      for (const o of ix.layers.values())
+        if (o.loc.startOffset <= at && at < o.loc.endOffset) match = o.ref;
     if (path === CSS)
       for (const [id, rules] of ix.styles)
         if (
@@ -444,7 +473,7 @@ const editor = sourceEditor(
           }
         }
       } catch {}
-    if (match && ix.objects.has(match) && match !== selected)
+    if (match && ix.layers.has(match) && match !== selected)
       pick(match, false, false);
   },
 );
@@ -454,7 +483,7 @@ function status() {
     : design.warnings?.[0] ||
       message ||
       (selected
-        ? "Selected · " + selected
+        ? "Selected · " + layerName(object())
         : tool === "Select"
           ? "Select an object or choose a drawing tool"
           : tool === "Pen"
@@ -528,6 +557,12 @@ function render(editAt) {
       : mode === "Logic"
         ? "Workflow editor"
         : "Dependency explorer";
+  renderPath(ix, selected, visual, (ref) => {
+    closeDrawers();
+    pick(ref);
+    revealLayer(liveLayer(ref));
+    scheduleHandles();
+  });
   $("devices").hidden = !visual;
   $("zoom").parentElement.hidden = !visual;
   $("projectName").textContent = history.current.name + " ▾";
@@ -558,6 +593,7 @@ function render(editAt) {
   status();
 }
 function pickTool(k) {
+  closeDrawers();
   editingPath = null;
   sketch.reset();
   tool = k;
@@ -741,7 +777,17 @@ function renderLeft() {
         onReady: (select) => {
           leftCache.select = select;
         },
-        pick,
+        pick: (ref, extend) => {
+          if (mobile.matches) closeDrawers();
+          if (
+            !ix.objects.has(ref) &&
+            !["Design", "Split", "Code"].includes(mode)
+          )
+            mode = "Design";
+          pick(ref, extend);
+          revealLayer(liveLayer(ref));
+          scheduleHandles();
+        },
         drop: safe((id, target, zone) =>
           commit(shiftLayer(files(), id, target, zone, pagePath), id),
         ),
@@ -757,6 +803,8 @@ function renderLeft() {
 }
 let responsiveWidth = 0;
 function cssField(label, prop, fallback = "", options) {
+  const inline = inlineValue(object(), prop);
+  const local = !object()?.id || (!responsiveWidth && inline != null);
   const base = ix.styles.get(selected)?.at(-1);
   const group = responsiveWidth
     ? ix.sheet.nodes.find(
@@ -773,21 +821,35 @@ function cssField(label, prop, fallback = "", options) {
     : base;
   const read = (r) =>
     r?.nodes?.filter((n) => n.type === "decl" && n.prop === prop).at(-1)?.value;
-  const value = read(rule) ?? (responsiveWidth ? "" : fallback);
+  const value = local
+    ? (inline ?? fallback)
+    : (read(rule) ?? (responsiveWidth ? "" : fallback));
   const update = safe((v) => {
     if (v.trim() && !globalThis.CSS.supports(prop, v))
       throw Error("Invalid " + prop + " value. Check CSS syntax and units.");
     commit(
-      responsiveWidth
-        ? breakpointStyle(
+      local
+        ? inlineStyles(
             files(),
             selected,
-            responsiveWidth,
-            prop,
-            v.trim() || null,
+            { [prop]: v.trim() || null },
             pagePath,
           )
-        : setStyles(files(), selected, { [prop]: v.trim() || null }, pagePath),
+        : responsiveWidth
+          ? breakpointStyle(
+              files(),
+              selected,
+              responsiveWidth,
+              prop,
+              v.trim() || null,
+              pagePath,
+            )
+          : setStyles(
+              files(),
+              selected,
+              { [prop]: v.trim() || null },
+              pagePath,
+            ),
     );
   });
   if (options)
@@ -801,7 +863,7 @@ function cssField(label, prop, fallback = "", options) {
       update,
     );
   const field = input(label, value, update);
-  if (responsiveWidth)
+  if (!local && responsiveWidth)
     field.lastElementChild.placeholder = read(base) ?? fallback;
   return field;
 }
@@ -862,7 +924,7 @@ function layoutPanel() {
       cssField("Aspect ratio", "aspect-ratio"),
       choose("Overflow", "overflow", "visible hidden clip scroll auto"),
     ),
-    btn("Move into container", moveDialog, "outline"),
+    ...(object().id ? [btn("Move into container", moveDialog, "outline")] : []),
   );
 }
 let motionSettings, editingPath;
@@ -1044,6 +1106,65 @@ function renderInspector() {
     );
     return;
   }
+  if (!o.id) {
+    const ref = o.ref,
+      revision = history.revision;
+    const name = input("HTML ID", uniqueId(ix, o.tag), () => {});
+    panel.append(
+      section(
+        o.tag.toUpperCase(),
+        el("div", layerName(o), "object-title"),
+        input(
+          "Classes",
+          o.attrs.class,
+          safe((v) =>
+            commit(
+              attribute(files(), ref, "class", v.trim(), pagePath),
+              ref,
+              revision,
+            ),
+          ),
+        ),
+        row(
+          btn(
+            "HTML",
+            () => {
+              if (mobile.matches) closeDrawers();
+              showSource(
+                pagePath,
+                o.loc.startTag.startOffset,
+                o.loc.startTag.endOffset,
+              );
+            },
+            "outline",
+          ),
+          btn("Edit attributes", attributeDialog, "outline"),
+        ),
+        el(
+          "p",
+          "Style changes apply to this element only. Add an ID for shared styles, interactions and components.",
+          "hint",
+        ),
+        row(
+          name,
+          btn(
+            "Add ID",
+            safe(() => {
+              const id = name.lastElementChild.value.trim();
+              commit(addLayerID(files(), ref, id, pagePath), id, revision);
+            }),
+            "outline",
+          ),
+        ),
+      ),
+    );
+  } else {
+    renderIdentifiedTools(panel, o);
+    if (o.tag === "template") return;
+  }
+  renderProperties(panel, o);
+}
+function renderIdentifiedTools(panel, o) {
   const toolbar = el("div", null, "chips");
   toolbar.append(
     btn(
@@ -1217,12 +1338,14 @@ function renderInspector() {
     );
     panel.append(section("Interactions", links));
   }
+}
+function renderProperties(panel, o) {
   if (multiple.size > 1 && ["Design", "Split"].includes(mode))
     panel.append(arrangePanel());
   const canText =
     o.loc.endTag && !o.node.childNodes.some((c) => c.nodeName !== "#text");
   const content = [];
-  if (o.attrs["data-instance"]) {
+  if (o.id && o.attrs["data-instance"]) {
     if (
       ix.templates.has(o.attrs["data-instance"]) &&
       contract(ix, o).legacyText
@@ -1314,6 +1437,7 @@ function renderInspector() {
       ),
     );
   if (
+    o.id &&
     ["svg", "path"].includes(o.tag) &&
     !o.definition &&
     ["Design", "Split"].includes(mode)
@@ -1350,12 +1474,12 @@ function renderInspector() {
     );
   }
   if (content.length) panel.append(section("Content", ...content));
-  if (o.attrs["data-instance"]) {
+  if (o.id && o.attrs["data-instance"]) {
     const slots = slotPanel(styleContext());
     if (slots) panel.append(slots);
     panel.append(variantControls(styleContext()));
   }
-  if (["Design", "Split"].includes(mode)) {
+  if (o.id && ["Design", "Split"].includes(mode)) {
     const key = o.key || pagePath + "#" + o.id;
     panel.append(
       animationPanel(
@@ -1385,8 +1509,19 @@ function renderInspector() {
       cssField("Shadow", "box-shadow"),
       cssField("Transition", "transition"),
       row(cssField("Font size", "font-size"), cssField("Padding", "padding")),
+      cssField("Text align", "text-align", "", [
+        "start",
+        "center",
+        "end",
+        "left",
+        "right",
+        "justify",
+      ]),
     ),
     layoutPanel(),
+  );
+  if (!o.id) return;
+  panel.append(
     section(
       "Responsive",
       btn("Breakpoint override", breakpointDialog, "outline"),
@@ -1903,11 +2038,12 @@ function scheduleHandles() {
       ix,
       selected,
       ids: multiple,
+      resolveNode: liveLayer,
       cancel: reset,
       save: safe((id, props) => {
         try {
           history.checkRevision(base);
-          commit(setStyles(files(), id, props, pagePath), id, base);
+          commit(applyGeometry(id, props), id, base);
         } finally {
           reset();
         }
@@ -1921,7 +2057,7 @@ function wireCanvas() {
   doc.body.style.minHeight = boardHeight + "px";
   doc.documentElement.style.cursor =
     tool === "Select" ? "default" : tool === "Pan" ? "grab" : "crosshair";
-  doc.documentElement.style.touchAction = "none";
+  doc.documentElement.style.touchAction = tool === "Select" ? "pan-y" : "none";
   doc.onscroll = scheduleHandles;
   doc.onkeydown = (e) => {
     if (tool === "Pen" && e.key === "Enter") sketch.submit();
@@ -1949,16 +2085,20 @@ function wireCanvas() {
   doc.ondblclick = safe((e) => {
     if (tool !== "Select" || ix.issues.length) return;
     // Pointer capture retargets the click to the document element.
-    const node = doc.elementFromPoint(e.clientX, e.clientY)?.closest("[id]");
-    if (!node || !unlockable(ix, node.id)) return;
+    const hit = canvasHit(
+      $("canvas"),
+      doc.elementFromPoint(e.clientX, e.clientY),
+    );
+    if (!hit || !unlockable(ix, hit.ref)) return;
+    const node = hit.node;
     const owner = history,
       base = history.revision,
       page = pagePath,
-      id = node.id;
+      id = hit.ref;
     editOnCanvas(
       $("boardBox"),
       node,
-      ix.objects.get(id),
+      ix.layers.get(id),
       scale,
       safe((value) => {
         if (owner !== history || pagePath !== page)
@@ -1968,6 +2108,7 @@ function wireCanvas() {
     );
   });
   doc.onpointerdown = (e) => {
+    if (mobile.matches) closeDrawers();
     const editing = $("boardBox").querySelector(".canvas-text");
     if (editing) {
       editing.blur();
@@ -1975,8 +2116,7 @@ function wireCanvas() {
     }
     if (e.button !== 0) return;
     e.preventDefault();
-    const hit = e.target.closest?.("[id]"),
-      id = hit?.id || "";
+    const { node: hit, ref: id } = canvasHit($("canvas"), e.target) || {};
     if (tool === "Pan") {
       drag = {
         kind: "pan",
@@ -2026,7 +2166,9 @@ function wireCanvas() {
         h: boxOf(hit).h,
         guides: moveGuides(hit, doc, moving ? multiple : null),
         resize: e.altKey,
-        locked: !unlockable(ix, id),
+        locked:
+          !unlockable(ix, id) ||
+          (e.pointerType === "touch" && !multiple.has(id)),
         hit,
         extend: e.shiftKey,
       };
@@ -2078,9 +2220,11 @@ function wireCanvas() {
     }
   };
   doc.onpointercancel = () => {
-    invalidateCanvas($("canvas"));
+    if (drag?.preview) invalidateCanvas($("canvas"));
+    drag?.ghost?.remove();
     drag = null;
-    render();
+    scheduleHandles();
+    paintCanvas();
   };
   doc.onpointerup = (e) => {
     const d = drag;
@@ -2129,7 +2273,7 @@ function wireCanvas() {
         )
           style.position = "relative";
         multiple = new Set([d.id]);
-        commit(setStyles(files(), d.id, style, pagePath), d.id);
+        commit(applyGeometry(d.id, style), d.id);
       }
     })();
     d.ghost?.remove();
@@ -2156,7 +2300,7 @@ function renderLogic(editAt) {
     inspector: $("inspector"),
     ix,
     files: files(),
-    selected,
+    selected: ix.objects.has(selected) ? selected : "",
     editAt,
     runtime,
     test: (next) => preview(pagePath, next),
@@ -2191,12 +2335,12 @@ function renderGraph() {
     select(
       "Explore from",
       [["", "All relationships"], ...choices(ids)],
-      selected,
+      ix.objects.has(selected) ? selected : "",
       (id) => pick(id),
     ),
   );
   let visible = all;
-  if (selected) {
+  if (ix.objects.has(selected)) {
     const reach = (back) => {
       const graph = new Map();
       for (const r of all) {
@@ -2544,6 +2688,10 @@ function setup() {
     };
     side.append(grip);
     $(id + "Hide").onclick = () => {
+      if (mobile.matches && side.classList.contains("drawer-open")) {
+        closeDrawers();
+        return;
+      }
       const collapsed = side.classList.toggle("collapsed");
       document
         .querySelector("main")
@@ -2554,8 +2702,11 @@ function setup() {
       );
       sizeBoard();
     };
-    if (window.innerWidth < 720 && id === "right") $(id + "Hide").click();
   }
+  mobilePanels((t) => {
+    tab = t;
+    renderLeft();
+  });
   $("canvas").onload = () => {
     paintCanvas();
     wireCanvas();
@@ -2591,11 +2742,15 @@ function setup() {
       e.preventDefault();
       e.shiftKey ? redo() : undo();
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d" && selected) {
+    if (
+      (e.ctrlKey || e.metaKey) &&
+      e.key.toLowerCase() === "d" &&
+      ix.objects.has(selected)
+    ) {
       e.preventDefault();
       runAction(() => duplicate(files(), selected, pagePath))();
     }
-    if (e.key === "Delete" && selected) confirmDelete();
+    if (e.key === "Delete" && ix.objects.has(selected)) confirmDelete();
     if (e.key === "Escape") pickTool("Select");
     if (e.key === "Enter" && tool === "Pen") sketch.submit();
   });

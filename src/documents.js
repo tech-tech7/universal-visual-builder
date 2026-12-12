@@ -1,5 +1,11 @@
 import { parse } from "parse5";
 
+// The design projection and layer index share the same safe element set.
+export const designTags = new Set(
+  "slot div section article main header footer nav aside span p h1 h2 h3 h4 h5 h6 ul ol li button label input textarea select option optgroup form img audio video source svg path circle rect polygon line a strong em br hr template figure figcaption table caption colgroup col thead tbody tfoot tr td th blockquote details summary fieldset legend pre code b i u small time mark sub sup s q kbd abbr cite address dl dt dd picture".split(
+    " ",
+  ),
+);
 export const keyAttribute = "data-forma-key";
 
 export function newKeyAttribute() {
@@ -24,6 +30,8 @@ export function indexDocument(page, source) {
   if (cached && cached.source === source) return cached.index;
   const issues = [],
     objects = new Map(),
+    layers = new Map(),
+    layerRefs = new WeakMap(),
     templates = new Map(),
     references = [];
   const ids = new Set(),
@@ -37,7 +45,14 @@ export function indexDocument(page, source) {
     },
   });
   let body;
-  function visit(node, parent = null, inBody = false, definition = null) {
+  function visit(
+    node,
+    parent = null,
+    inBody = false,
+    definition = null,
+    layerParent = null,
+    insideTemplate = false,
+  ) {
     if (node.tagName === "body") {
       body = node;
       inBody = true;
@@ -69,6 +84,40 @@ export function indexDocument(page, source) {
         );
       keys.add(key);
     }
+    // A null character cannot occur in an HTML ID parsed from source. These
+    // addresses are only valid within this document revision. Never serialize
+    // them or treat them as DOM IDs, CSS selectors or workflow endpoints.
+    const selectable =
+      inBody &&
+      loc?.startTag &&
+      designTags.has(node.tagName) &&
+      !insideTemplate &&
+      ![
+        "template",
+        "slot",
+        "source",
+        "br",
+        "col",
+        "option",
+        "optgroup",
+      ].includes(node.tagName) &&
+      (node.namespaceURI?.endsWith("xhtml") || node.tagName === "svg");
+    if (inBody && node.tagName && loc && (id || selectable)) {
+      const ref = id || "\0" + layers.size;
+      layers.set(ref, {
+        page,
+        id,
+        ref,
+        tag: node.tagName,
+        attrs,
+        loc,
+        parent: layerParent,
+        definition,
+        node,
+      });
+      layerRefs.set(node, ref);
+      layerParent = ref;
+    }
     if (inBody && node.tagName && loc && id) {
       const obj = {
         page,
@@ -98,7 +147,14 @@ export function indexDocument(page, source) {
         at: loc.startOffset,
       });
     for (const child of (node.content || node).childNodes || [])
-      visit(child, parent, inBody, definition);
+      visit(
+        child,
+        parent,
+        inBody,
+        definition,
+        layerParent,
+        insideTemplate || node.tagName === "template",
+      );
   }
   visit(doc);
   if (!body?.sourceCodeLocation?.endTag)
@@ -108,6 +164,8 @@ export function indexDocument(page, source) {
     root: doc,
     issues,
     objects,
+    layers,
+    layerRefs,
     byKey,
     ids,
     templates,

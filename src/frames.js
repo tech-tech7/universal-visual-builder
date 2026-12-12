@@ -1,20 +1,26 @@
-import { htmlInput } from "./documents.js";
+import { htmlInput, designTags as tags } from "./documents.js";
 import { assetMime } from "./files.js";
 import { HTML, CSS } from "./source.js";
 import { resources, isExternal, textURL } from "./resources.js";
-const tags = new Set(
-  "slot div section article main header footer nav aside span p h1 h2 h3 h4 h5 h6 ul ol li button label input textarea select option form img audio video source svg path circle rect polygon line a strong em br hr template figure figcaption table tbody tr td th".split(
-    " ",
-  ),
-);
 const attrs = new Set(
-  "slot id class style title alt type placeholder value checked disabled required min max pattern name role hidden width height viewBox preserveAspectRatio d points fill stroke stroke-width x y x1 x2 y1 y2 cx cy r rx ry controls".split(
+  "open colspan rowspan scope span start reversed selected multiple readonly slot id class style title alt type placeholder value checked disabled required min max pattern name role hidden width height viewBox preserveAspectRatio d points fill stroke stroke-width x y x1 x2 y1 y2 cx cy r rx ry controls".split(
     " ",
   ),
 );
 // A design document only depends on the active markup, styles and media.
 // Selecting an object or editing app.js does not require recreating its DOM.
 const paintings = new WeakMap();
+// Map projection nodes to source addresses without changing their attributes.
+export function canvasHit(frame, element) {
+  const refs = paintings.get(frame)?.links.refs;
+  for (let node = element; node; node = node.parentElement) {
+    const ref = refs?.get(node);
+    if (ref) return { node, ref };
+  }
+}
+export function canvasNode(frame, ref) {
+  return paintings.get(frame)?.links.nodes.get(ref);
+}
 export function invalidateCanvas(frame) {
   paintings.delete(frame);
 }
@@ -122,7 +128,18 @@ export function paint(frame, ix, files, selected, page = HTML) {
             painting.sources.get(path) === source),
       );
     const shadows = reuseBody ? painting.shadows : [];
-    const warnings = projectCanvas(frame, ix, files, page, reuseBody, shadows);
+    const links = reuseBody
+      ? painting.links
+      : { refs: new WeakMap(), nodes: new Map() };
+    const warnings = projectCanvas(
+      frame,
+      ix,
+      files,
+      page,
+      reuseBody,
+      shadows,
+      links,
+    );
     const outline = doc.createElement("style");
     doc.head.append(outline);
     painting = {
@@ -133,18 +150,21 @@ export function paint(frame, ix, files, selected, page = HTML) {
       body: ix.body,
       objects: ix.objects,
       shadows,
+      links,
       sources: new Map(sources),
     };
     paintings.set(frame, painting);
   }
-  const selector = selected ? "#" + globalThis.CSS.escape(selected) : "";
+  const selector = ix.objects?.has(selected)
+    ? "#" + globalThis.CSS.escape(selected)
+    : "";
   painting.outline.textContent = selector
     ? selector +
       " { outline: 2px solid #7557e4 !important; outline-offset: 2px !important; }"
     : "";
   return painting.warnings;
 }
-function projectCanvas(frame, ix, files, page, reuseBody, shadows) {
+function projectCanvas(frame, ix, files, page, reuseBody, shadows, links) {
   const doc = frame.contentDocument;
   if (!doc?.body) return;
   if (!reuseBody) doc.body.replaceChildren();
@@ -229,6 +249,11 @@ function projectCanvas(frame, ix, files, page, reuseBody, shadows) {
         const url = res.asset(page, a.value);
         if (/^(https:\/\/|data:)/i.test(url)) el.setAttribute(a.name, url);
       }
+    }
+    const ref = ix.layerRefs?.get(n);
+    if (ref && !stack.length) {
+      links.refs.set(el, ref);
+      links.nodes.set(ref, el);
     }
     into.append(el);
     for (const c of n.childNodes || []) project(c, el, stack);

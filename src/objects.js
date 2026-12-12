@@ -129,7 +129,7 @@ export function attribute(files, id, name, value, page = HTML) {
   if (["id", keyAttribute].includes(name.toLowerCase()))
     throw Error("Edit identity and its references in HTML source.");
   if (!/^[\w:-]+$/.test(name)) throw Error("Invalid attribute name.");
-  const o = editable(files, page).objects.get(id),
+  const o = editable(files, page).layers.get(id),
     attr = o.loc.attrs?.[name];
   const text = name + '="' + escapeAttr(value) + '"';
   const at = o.loc.startTag.startOffset + 1 + o.tag.length;

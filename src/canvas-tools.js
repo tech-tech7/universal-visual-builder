@@ -42,6 +42,7 @@ export function moveDelta(d, dx, dy, snap, overlay, scale) {
 export function handles({
   overlay,
   doc,
+  resolveNode,
   ids,
   selected,
   ix,
@@ -52,7 +53,7 @@ export function handles({
   overlay.replaceChildren();
   if (!doc?.body || !selected || ix.issues.length) return;
   for (const id of ids) {
-    const node = doc.getElementById(id);
+    const node = resolveNode(id);
     if (!node?.getClientRects().length) continue;
     const box = boxOf(node);
     const frame = el("div", null, "selection-box");
@@ -261,6 +262,16 @@ export function editOnCanvas(host, node, o, scale, save) {
       "em",
       "li",
       "textarea",
+      "blockquote",
+      "summary",
+      "legend",
+      "td",
+      "th",
+      "small",
+      "b",
+      "i",
+      "code",
+      "pre",
     ].includes(o.tag) ||
     o.node.childNodes.some((n) => n.nodeName !== "#text")
   )

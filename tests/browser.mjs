@@ -1,3 +1,4 @@
+import { checkAnonymousLayers } from "./import-selection-browser.mjs";
 import { checkImport } from "./import-browser.mjs";
 import { checkApps } from "./apps-browser.mjs";
 import { checkLarge } from "./large-browser.mjs";
@@ -68,6 +69,7 @@ const executablePath =
 let browser;
 try {
   browser = await chromium.launch({ executablePath });
+  await checkAnonymousLayers(browser, base);
   await checkImport(browser, base, exported);
   await checkApps(browser, base, exported);
   await checkDesign(browser, base);
@@ -242,7 +244,7 @@ try {
   await checkLegacyRecovery(browser, base);
   await checkQuotaRecovery(chromium, executablePath, base);
   console.log(
-    "PASS · Inline JS round trip, exported HTTP request, quote and task apps, layer tree, design handles, freehand and Bézier paths, CSS cascade, variants, animation, media insertion, accessibility checks, graph connections, runtime traces, visual functions, shared callers, code round trips, live input, pointer events, draw, inspector, bidirectional edit, workflow, graph, preview, components, autosave, import and standalone ZIP execution, page isolation, reviewed rename, atomic undo, draft recovery, legacy migration, project library, snapshots, concurrent-tab recovery, quota recovery, nested module execution, asset moves and standalone resource resolution.",
+    "PASS · Touch selection on pasted HTML, nested layers, inline JS round trip, exported HTTP request, quote and task apps, layer tree, design handles, freehand and Bézier paths, CSS cascade, variants, animation, media insertion, accessibility checks, graph connections, runtime traces, visual functions, shared callers, code round trips, live input, pointer events, draw, inspector, bidirectional edit, workflow, graph, preview, components, autosave, import and standalone ZIP execution, page isolation, reviewed rename, atomic undo, draft recovery, legacy migration, project library, snapshots, concurrent-tab recovery, quota recovery, nested module execution, asset moves and standalone resource resolution.",
   );
 } finally {
   await browser?.close();

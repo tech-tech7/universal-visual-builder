@@ -41,6 +41,14 @@ Open **Logic → JavaScript blocks** and pick a **Script file**. You can work wi
 
 Blocks are ordinary JavaScript and can contain expressions you enter directly. Check the proposed edit before applying. Edits that erase comments or regroup surrounding expressions are rejected. A syntax check cannot verify names, return types, endpoint behavior or loop termination. Avoid running untrusted or unbounded code. Use **Workflows** for the bounded event editor and traces.
 
+## Select nested elements in pasted HTML
+
+Paste a complete HTML document with an explicit body in Code, then return to **Design → Select**. Tap a heading to select it. Tap **article.card** or **div.card-grid** in the path above the canvas to move up to a containing element. Scroll the path sideways to reach more distant containers. Use **Layers** to search for a class, tag, ID or text and select elements that are covered by another layer. Selecting the contents of a closed details element reveals them on the design canvas.
+
+On a phone, slide vertically on the page to scroll. Tap **Inspector** after selecting an element. Tap the panel button again to close it. **Text**, **Classes**, **Font size**, **Text align**, size and layout controls work on ordinary elements without IDs. Edits to their appearance use the element's inline style so other cards using the same class keep their appearance. Selection alone leaves the exported HTML unchanged.
+
+Choose **Add ID** on a selected element to enable ID-based tools such as interactions, shared stylesheet editing, layer reordering and components. The suggested ID is editable. Existing inline values can still be adjusted from the quick controls. Rewriting the HTML or undoing a structural change can clear a selection that has no stable key.
+
 ## Drawing and arranging a page
 
 - Find a tool or component in **Insert**. Draw with **Freehand**, or choose **Pen**, then click for straight anchors and drag to pull Bézier handles. Select **Finish** or press Enter to commit a path. Escape cancels. The path is editable SVG in HTML. Choose **Edit points** on a path to drag an anchor or curve handle. Nudge a focused point with arrow keys or hold Shift for a larger step. **Finish points** exits. This supports single paths with absolute M, L, Q, C and Z commands. Other commands stay editable in HTML.
@@ -51,7 +59,7 @@ Blocks are ordinary JavaScript and can contain expressions you enter directly. C
 
 ## Styles, variants and motion
 
-Select an object and open **Style editor**. **Update classes** applies a space-separated list. Choose an attached class to edit a shared style or an ID for a specific rule. Select **:root** and enter a name such as `--brand` with a value such as `#2855cc`. Use `var(--brand)` as a value on an element, class or variant. Pick a linked CSS file, optional pseudo-state and maximum viewport width. Apply, remove a declaration, or open the authored rule. The quick inspector targets exact ID rules in `styles.css`. Choose **Inspector CSS scope** to edit transform, layout and appearance at a maximum width. Test it by switching viewport sizes. Changing viewport returns the inspector to Base. Canvas handles edit base geometry.
+Select an object and open **Style editor**. **Update classes** applies a space-separated list. Choose an attached class to edit a shared style or an ID for a specific rule. Select **:root** and enter a name such as `--brand` with a value such as `#2855cc`. Use `var(--brand)` as a value on an element, class or variant. Pick a linked CSS file, optional pseudo-state and maximum viewport width. Apply, remove a declaration, or open the authored rule. The quick inspector edits existing inline declarations in the base view. Other properties on identified elements target exact ID rules in `styles.css`. Choose **Inspector CSS scope** to edit transform, layout and appearance at a maximum width. Test it by switching viewport sizes. Changing viewport returns the inspector to Base. Canvas handles edit base geometry.
 
 To adjust a compound value, enter a **CSS value** such as `clamp(1rem, 3vw, 4rem) 2em`. Edit a numbered part or its unit and check the recomposed value before **Apply CSS**. Up to 24 numeric parts are shown, including numbers inside functions. URLs and comments are left alone.
 
@@ -95,7 +103,7 @@ Website and web application projects use standalone HTML, CSS and JavaScript. PW
 
 The design view projects supported elements, text and CSS into a script-disabled document. Full application code runs in a separate sandboxed preview. Network requests, external navigation and origin-bound storage are restricted inside preview. Exported applications run under the hosting site's normal browser policies. Keep credentials on a backend.
 
-The visual model edits uniquely identified elements with explicit source ranges. Unidentified elements render where supported and can be given IDs in HTML. Visual text changes require leaf content. Complex selectors, computed JavaScript, arbitrary event handlers and imported third-party components remain source-editable. Workflow controls support clicks, double-clicks, input, change, pointer entry and exit, numeric conditions, input checks, text, background, visibility and named action functions. Additional logic can be written in JavaScript. The dependency view covers containment, simple ID selectors, component instances, literal ID lookups and supported workflows. Dynamic dependencies require runtime inspection.
+The visual model selects supported HTML elements with authored source ranges. Implied browser nodes, scripts, anonymous template internals and individual anonymous SVG primitives do not receive separate layer controls. Elements created by JavaScript only exist at runtime. Visual text changes require leaf content. Complex selectors, computed JavaScript, arbitrary event handlers and imported third-party components remain source-editable. Workflow controls support clicks, double-clicks, input, change, pointer entry and exit, numeric conditions, input checks, text, background, visibility and named action functions. Additional logic can be written in JavaScript. The dependency view covers containment, simple ID selectors, component instances, literal ID lookups and supported workflows. Dynamic dependencies require runtime inspection.
 
 ### Working with multiple pages
 

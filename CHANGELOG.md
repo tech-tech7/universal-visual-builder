@@ -1,5 +1,11 @@
 # Changelog
 
+## Select nested HTML without IDs
+
+- Select and edit supported elements from pasted HTML on the canvas, in Layers or from Code. Use the selection path to reach enclosing cards and containers. No IDs are added on selection.
+- Added mobile panel buttons, vertical page scrolling, searchable layer text and on-demand ID assignment. Individual text, class and appearance edits work without an ID.
+- Restored design projection of quotations, table headers, disclosures, fieldsets and legends. Added touch, save, undo and export coverage for a nested article page.
+
 ## Source-backed JavaScript blocks and precise visual edits
 
 - Added an Acorn tree and reviewed range edits for classic scripts, ES modules and inline JavaScript. Added expression tools, declarations, functions, parameters, collections, branching, loops, events, DOM updates, async requests, error handling and local JSON storage.

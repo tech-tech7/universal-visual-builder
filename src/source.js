@@ -160,7 +160,7 @@ export function insertHtml(files, fragment, parent, page = HTML) {
   };
 }
 export function changeText(files, id, text, page = HTML) {
-  const o = editable(files, page).objects.get(id);
+  const o = editable(files, page).layers.get(id);
   if (!o?.loc.endTag || o.node.childNodes.some((c) => c.nodeName !== "#text"))
     throw Error("Edit nested content and comments in HTML source.");
   return {

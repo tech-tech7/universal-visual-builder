@@ -1,3 +1,4 @@
+import { layerName } from "./selection.js";
 import { HTML, editable, uniqueId, patch, setManyStyles } from "./source.js";
 import { attribute } from "./objects.js";
 import { newKeyAttribute } from "./documents.js";
@@ -6,13 +7,14 @@ import { px } from "./geometry.js";
 import { el, btn } from "./ui.js";
 
 export function unlockable(ix, id) {
-  for (let o = ix.objects.get(id); o; o = ix.objects.get(o.parent)) {
+  if (ix.issues.length) return false;
+  for (let o = ix.layers.get(id); o; o = ix.layers.get(o.parent)) {
     if (o.attrs["data-locked"] === "true") return false;
   }
   return true;
 }
 export function visibility(files, id, page = HTML) {
-  const o = editable(files, page).objects.get(id),
+  const o = editable(files, page).layers.get(id),
     loc = o.loc.attrs?.hidden;
   if (!loc) return attribute(files, id, "hidden", "", page);
   const source = files[page];
@@ -176,7 +178,16 @@ export function layerPanel(ix, selected, state, actions) {
     for (const id of selected)
       if (!next.has(id)) rows.get(id)?.classList.remove("chosen");
     for (const id of next) rows.get(id)?.classList.add("chosen");
+    const ref = [...next].at(-1);
+    const changed = !selected.has(ref);
     selected = new Set(next);
+    if (changed && ref) {
+      let expand = false;
+      for (let o = ix.layers.get(ref); o?.parent; o = ix.layers.get(o.parent))
+        if (state.closed.delete(o.parent)) expand = true;
+      if (expand) render();
+      rows.get(ref)?.scrollIntoView({ block: "nearest" });
+    }
   });
   const panel = el("div", null, "layer-tree");
   const search = el("input");
@@ -216,16 +227,26 @@ export function layerPanel(ix, selected, state, actions) {
     list.replaceChildren();
     const folders = new Set(),
       visible = new Set();
-    for (const o of ix.objects.values()) {
+    for (const o of ix.layers.values()) {
       if (o.parent) folders.add(o.parent);
       if (
         q &&
-        (o.id + " " + o.tag + " " + (o.attrs.class || ""))
+        (
+          layerName(o) +
+          " " +
+          o.tag +
+          " " +
+          (o.attrs.class || "") +
+          " " +
+          (o.node.childNodes.find(
+            (n) => n.nodeName === "#text" && n.value.trim(),
+          )?.value || "")
+        )
           .toLowerCase()
           .includes(q)
       ) {
-        for (let n = o; n && !visible.has(n.id); n = ix.objects.get(n.parent))
-          visible.add(n.id);
+        for (let n = o; n && !visible.has(n.ref); n = ix.layers.get(n.parent))
+          visible.add(n.ref);
       }
     }
     const root = el("div", "Artboard", "layer-root");
@@ -233,59 +254,60 @@ export function layerPanel(ix, selected, state, actions) {
     list.append(root);
     const hidden = new Set(),
       depth = new Map();
-    for (const o of ix.objects.values()) {
-      if (q && !visible.has(o.id)) continue;
+    for (const o of ix.layers.values()) {
+      if (q && !visible.has(o.ref)) continue;
       if (!q && (hidden.has(o.parent) || state.closed.has(o.parent))) {
-        hidden.add(o.id);
+        hidden.add(o.ref);
         continue;
       }
       const level = (depth.get(o.parent) ?? -1) + 1;
-      depth.set(o.id, level);
+      depth.set(o.ref, level);
       const item = el(
         "div",
         null,
-        "layer" + (selected.has(o.id) ? " chosen" : ""),
+        "layer" + (selected.has(o.ref) ? " chosen" : ""),
       );
-      rows.set(o.id, item);
+      rows.set(o.ref, item);
       item.style.paddingLeft = Math.min(level, 5) * 10 + "px";
-      item.draggable = unlockable(ix, o.id);
+      const name = layerName(o);
+      item.draggable = !!o.id && unlockable(ix, o.ref);
       item.ondragstart = (e) =>
-        e.dataTransfer.setData("text/x-forma-layer", o.id);
-      dropZone(item, o.id, canContain(o));
-      const closed = state.closed.has(o.id);
+        e.dataTransfer.setData("text/x-forma-layer", o.ref);
+      if (o.id) dropZone(item, o.ref, canContain(o));
+      const closed = state.closed.has(o.ref);
       const fold = btn(closed ? "›" : "⌄", () => {
-        if (closed) state.closed.delete(o.id);
-        else state.closed.add(o.id);
+        if (closed) state.closed.delete(o.ref);
+        else state.closed.add(o.ref);
         render();
       });
       fold.setAttribute(
         "aria-label",
-        (closed ? "Expand " : "Collapse ") + o.id,
+        (closed ? "Expand " : "Collapse ") + name,
       );
       fold.setAttribute("aria-expanded", String(!closed));
-      if (!folders.has(o.id)) fold.style.visibility = "hidden";
+      if (!folders.has(o.ref)) fold.style.visibility = "hidden";
       const label = btn(
-        o.id,
-        (e) => actions.pick(o.id, e.shiftKey),
+        name,
+        (e) => actions.pick(o.ref, e.shiftKey),
         "layer-name",
       );
-      label.title = o.tag + " · " + o.id;
+      label.title = o.id ? o.tag + " · " + o.id : name;
       const locked = o.attrs["data-locked"] === "true",
         off = Object.hasOwn(o.attrs, "hidden");
       const lock = btn(
         "",
-        () => actions.lock(o.id, !locked),
+        () => actions.lock(o.ref, !locked),
         "",
         locked ? "locked" : "unlocked",
       );
       const eye = btn(
         "",
-        () => actions.visibility(o.id),
+        () => actions.visibility(o.ref),
         "",
         off ? "hidden" : "visible",
       );
-      lock.title = (locked ? "Unlock " : "Lock ") + o.id;
-      eye.title = (off ? "Show " : "Hide ") + o.id;
+      lock.title = (locked ? "Unlock " : "Lock ") + name;
+      eye.title = (off ? "Show " : "Hide ") + name;
       for (const b of [eye, lock]) b.setAttribute("aria-label", b.title);
       item.append(fold, label, eye, lock);
       list.append(item);
