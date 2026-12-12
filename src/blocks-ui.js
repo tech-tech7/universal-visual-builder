@@ -11,7 +11,17 @@ import {
   templates,
   changeBlock,
 } from "./js-blocks.js";
-import { el, btn, input, select, choices, section, row } from "./ui.js";
+import {
+  el,
+  btn,
+  input,
+  sourceField,
+  sourceValue,
+  select,
+  choices,
+  section,
+  row,
+} from "./ui.js";
 
 function title(text, n) {
   const part = snippet(text, n).slice(0, 95).split("\n")[0].trim();
@@ -432,7 +442,8 @@ export function blocksUI({
       ) ||
       (node.type.endsWith("Expression") && !node.type.includes("Function"))
     ) {
-      const field = input("New expression", snippet(text, node), () => {});
+      const original = snippet(text, node);
+      const field = sourceField("New expression", original, true);
       tools.append(
         section(
           "Replace this occurrence",
@@ -441,7 +452,10 @@ export function blocksUI({
           btn(
             "Review expression",
             () =>
-              review({ kind: "replace", value: field.lastElementChild.value }),
+              review({
+                kind: "replace",
+                value: sourceValue(field.lastElementChild, original),
+              }),
             "outline",
           ),
         ),

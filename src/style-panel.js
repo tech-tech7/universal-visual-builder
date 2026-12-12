@@ -11,6 +11,8 @@ import {
   el,
   btn,
   input,
+  sourceValue,
+  sourceField,
   select,
   row,
   choices,
@@ -263,11 +265,12 @@ export function styleDialog(ctx, initial = {}) {
     ...Array.from(tokens, (t) => "var(" + t + ")"),
   ]);
   const partsPanel = el("div", null, "css-parts");
-  let partError = "";
+  let partError = "",
+    authored = "";
   function components() {
     if (partError) error.textContent = "";
     partError = "";
-    const raw = control(value).value,
+    const raw = sourceValue(control(value), authored),
       parts = numericParts(raw);
     partsPanel.replaceChildren();
     if (!parts.length) return;
@@ -364,7 +367,9 @@ export function styleDialog(ctx, initial = {}) {
       selector = opts.scope + opts.state;
     control(state).disabled = opts.scope === ":root";
     detail.replaceChildren();
+    authored = "";
     control(value).value = "";
+    partsPanel.replaceChildren();
     error.textContent = "";
     const media = Number.isFinite(opts.maxWidth)
       ? "(max-width: " + opts.maxWidth + "px)"
@@ -400,7 +405,7 @@ export function styleDialog(ctx, initial = {}) {
         const decl = rule.nodes
           .filter((d) => d.type === "decl" && d.prop === opts.prop)
           .at(-1);
-        if (decl) control(value).value = decl.raws.value?.raw ?? decl.value;
+        if (decl) authored = decl.raws.value?.raw ?? decl.value;
         detail.append(
           btn(
             "View rule · line " + rule.source.start.line,
@@ -416,6 +421,10 @@ export function styleDialog(ctx, initial = {}) {
           ),
         );
       }
+      control(value).replaceWith(control(sourceField("CSS value", authored)));
+      control(value).oninput = components;
+      if (control(value).tagName === "INPUT")
+        control(value).setAttribute("list", vars.id);
       components();
       if (/^#[0-9a-f]{6}$/i.test(control(value).value))
         control(color).value = control(value).value;
@@ -437,7 +446,7 @@ export function styleDialog(ctx, initial = {}) {
   }
   function apply(remove) {
     const opts = settings(),
-      v = control(value).value.trim();
+      v = sourceValue(control(value), authored).trim();
     if (!remove && partError) throw Error(partError);
     if (!remove) check(opts.prop, v);
     if (control(width).validity.badInput || opts.maxWidth === 0)

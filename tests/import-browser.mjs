@@ -1,3 +1,4 @@
+import { createProject, archive } from "../src/project.js";
 import { blockControls } from "./apps-browser.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -73,6 +74,60 @@ export async function checkImport(browser, base, root) {
     await mkdir(dir);
     await writeFile(join(dir, "index.html"), files["index.html"]);
     await writeFile(join(dir, "prices.json"), JSON.stringify({ price: 42 }));
+    const multi = createProject("Wrap", "Website", "");
+    const rawCSS = "clamp(1px,\r\n /* preferred */ 2vw,\n 20px) 10px";
+    const rawExpression = "\u0060Price:\r\n20\u0060";
+    multi.files["index.html"] = multi.files["index.html"].replace(
+      "<body>",
+      '<body><p id="product">Price</p>',
+    );
+    multi.files["styles.css"] += "#product { padding: " + rawCSS + "; }\r\n";
+    multi.files["app.js"] = "const label = " + rawExpression + ";\r\n";
+    await page.locator("#fileInput").setInputFiles({
+      name: "wrap.zip",
+      mimeType: "application/zip",
+      buffer: Buffer.from(await archive(multi)),
+    });
+    await page.frameLocator("#canvas").locator("#product").click();
+    await click("Style editor");
+    await page.getByLabel("CSS property", { exact: true }).fill("padding");
+    await page.getByLabel("CSS property", { exact: true }).press("Tab");
+    assert.equal(
+      await page.getByLabel("CSS value", { exact: true }).inputValue(),
+      rawCSS.replace("\r\n", "\n"),
+    );
+    await page.getByLabel("Part 2", { exact: true }).fill("3");
+    await click("Apply CSS");
+    await click("Close dialog");
+    await click("Logic");
+    await click("JavaScript blocks");
+    for (const title of [
+      "Variable ·",
+      "VariableDeclarator ·",
+      "TemplateLiteral ·",
+    ])
+      await page
+        .locator(".block-title")
+        .filter({ hasText: title })
+        .first()
+        .click();
+    const expression = page.getByLabel("New expression");
+    assert.equal(
+      await expression.inputValue(),
+      rawExpression.replace("\r\n", "\n"),
+    );
+    await expression.fill((await expression.inputValue()).replace("20", "25"));
+    await click("Review expression");
+    await click("Apply block");
+    const roundTrip = await exportedFiles(page);
+    assert.equal(
+      roundTrip["app.js"],
+      multi.files["app.js"].replace("20", "25"),
+    );
+    assert.equal(
+      roundTrip["styles.css"],
+      multi.files["styles.css"].replace("2vw", "3vw"),
+    );
     await page.goto(base + "/export/api/");
     await page.getByText("42", { exact: true }).waitFor();
     assert.equal(await page.locator("#sale").innerText(), "42");

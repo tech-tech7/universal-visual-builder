@@ -74,6 +74,29 @@ export function input(label, value, fn, type = "text") {
   l.append(i);
   return l;
 }
+// Plain inputs strip newlines. For authored snippets keep an editable,
+// wrapping control and map the browser's LF normalization back on commit.
+export function sourceField(label, raw, multiline = false) {
+  const group = input(label, raw, () => {});
+  const breaks = raw.match(/\r\n?|\n/g) || [];
+  if (!multiline && !breaks.length && raw.length < 56) return group;
+  const area = el("textarea");
+  area.rows = Math.min(
+    10,
+    Math.max(2, breaks.length + 1, Math.ceil(raw.length / 36)),
+  );
+  area.setAttribute("aria-label", label);
+  area.spellcheck = false;
+  area.value = raw;
+  group.lastElementChild.replaceWith(area);
+  return group;
+}
+export function sourceValue(control, raw) {
+  if (control.tagName !== "TEXTAREA") return control.value;
+  const breaks = raw.match(/\r\n?|\n/g) || [];
+  let i = 0;
+  return control.value.replace(/\n/g, () => breaks[i++] ?? breaks[0] ?? "\n");
+}
 export function select(label, options, value, fn) {
   const l = el("label", label, "field"),
     s = el("select");
