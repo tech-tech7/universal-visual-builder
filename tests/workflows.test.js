@@ -215,3 +215,48 @@ test("source offsets retain mixed line endings through multiple CodeMirror chang
   );
   assert.equal(offsets.apply(changes), "A\r\nb\nc\r\nD\r\nE");
 });
+
+test("bounded loops recheck conditions and emit scoped traces without leaking outside the owner", () => {
+  for (const repeat of [0, 101, 2.5, Infinity])
+    assert.throws(() => addFlow(setup().files, { ...count, repeat }), /Repeat/);
+  assert.throws(
+    () => addFlow(setup().files, { ...count, operation: "divide", delta: 0 }),
+    /divisor/,
+  );
+  const project = setup();
+  const flow = {
+    ...count,
+    repeat: 10,
+    initial: 3,
+    delta: -1,
+    condition: "positive",
+  };
+  const f = addFlow(project.files, flow);
+  assert.equal(readFlows(analyze(f)).entries[0].flow.repeat, 10);
+  const trace = [],
+    target = {},
+    source = { id: "tap", getRootNode: () => doc };
+  const doc = {
+    querySelectorAll: () => [],
+    getElementById: () => target,
+    addEventListener(event, fn) {
+      this.click = () => fn({ composedPath: () => [source] });
+    },
+  };
+  const ctx = { document: doc, formaWorkflowTrace: (t) => trace.push(t) };
+  runInNewContext(runtime, ctx);
+  ctx.startWorkflows([flow]);
+  doc.click();
+  assert.equal(target.textContent, "0");
+  assert.deepEqual(
+    trace.map((t) => t.value),
+    [2, 1, 0],
+  );
+  ctx.startWorkflows([
+    { ...count, operation: "divide", initial: 32, delta: 2, repeat: 3 },
+  ]);
+  doc.click();
+  assert.equal(target.textContent, "4");
+  ctx.startWorkflows([{ ...count, repeat: 999 }]);
+  assert.throws(() => doc.click(), /Repeat/);
+});

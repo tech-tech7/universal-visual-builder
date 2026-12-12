@@ -32,6 +32,8 @@ const conditions = {
   filled: "Input has text",
   empty: "Input is empty",
 };
+const functionRuntimeHash =
+  "140366ffdf06d4ebeda75063cba9ecf9e1331c2f2cc6f25af94ec41e15f718a9";
 const legacyHash =
   "71ef4ad95fca34a68d275cb7c5292ace9b9c9726bfe18aea078daa62af4f3061";
 async function runtimeNotice(panel, files, runtime, apply) {
@@ -50,16 +52,14 @@ async function runtimeNotice(panel, files, runtime, apply) {
     "SHA-256",
     new TextEncoder().encode(original),
   );
-  if (
-    Array.from(new Uint8Array(bytes), (b) =>
-      b.toString(16).padStart(2, "0"),
-    ).join("") !== legacyHash
-  )
-    return;
+  const hash = Array.from(new Uint8Array(bytes), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+  if (![legacyHash, functionRuntimeHash].includes(hash)) return;
   note.replaceChildren(
     el(
       "p",
-      "Update the original runtime.js to enable functions, more conditions and independent component counters. Undo restores the previous file.",
+      "Update the original runtime.js for loop nodes, new math operations and runtime traces. Undo restores the previous file.",
     ),
     btn(
       "Update workflow runtime",
@@ -67,6 +67,7 @@ async function runtimeNotice(panel, files, runtime, apply) {
       "outline",
     ),
   );
+  return hash;
 }
 function accessibleTargets(objects, source) {
   return objects.filter(
@@ -109,7 +110,7 @@ export function workflowTitle(flow) {
       : actions[flow.action] || flow.action)
   );
 }
-export function logicPanel({
+export async function logicPanel({
   panel,
   inspector,
   ix,
@@ -143,7 +144,7 @@ export function logicPanel({
     return;
   }
   const { entries, functions } = flows;
-  const modern = files["runtime.js"] === runtime;
+  const latest = files["runtime.js"] === runtime;
   const notice = el("div"),
     composer = el("div", null, "composer"),
     list = el("div", null, "interaction-list");
@@ -159,8 +160,13 @@ export function logicPanel({
       error.scrollIntoView({ block: "nearest" });
     }
   }
-  runtimeNotice(notice, files, runtime, (next) => attempt(() => commit(next)));
   workspace.append(notice, composer, error, list);
+  const modern =
+    latest ||
+    (await runtimeNotice(notice, files, runtime, (next) =>
+      attempt(() => commit(next)),
+    )) === functionRuntimeHash;
+  if (!workspace.isConnected) return;
   const objects = [...ix.objects.values()].filter(
     (o) => !["template", "script", "style"].includes(o.tag),
   );
@@ -188,6 +194,7 @@ export function logicPanel({
     let pristine = !entry;
     let choice = flow.run || "";
     const drafts = new Map();
+    let portsOpen = false;
     function draw() {
       composer.replaceChildren();
       error.hidden = true;
@@ -266,6 +273,24 @@ export function logicPanel({
           ),
         ),
       );
+      const condition = trigger.querySelector(
+        '[aria-label="Condition"]',
+      ).parentElement;
+      const gate = section("Condition", row(condition));
+      if (latest) {
+        const times = valueField(
+          "Repeat",
+          flow.repeat ?? 1,
+          (v) => (flow.repeat = v),
+          "number",
+        );
+        times.lastElementChild.min = 1;
+        times.lastElementChild.max = 100;
+        gate.lastElementChild.append(times);
+        gate.append(
+          el("small", "Check before every iteration · 1–100 passes", "hint"),
+        );
+      }
       const then = section(
         "Then",
         row(
@@ -298,7 +323,7 @@ export function logicPanel({
           ),
         ),
       );
-      composer.append(trigger);
+      composer.append(trigger, gate);
       const usesNumber =
         ["counter", "call"].includes(flow.action) ||
         ["positive", "zero"].includes(flow.condition) ||
@@ -328,6 +353,12 @@ export function logicPanel({
               [
                 ["add", "Add"],
                 ["multiply", "Multiply by"],
+                ...(latest
+                  ? [
+                      ["divide", "Divide by"],
+                      ["remainder", "Remainder"],
+                    ]
+                  : []),
                 ["set", "Set to"],
               ],
               flow.operation ?? "add",
@@ -359,6 +390,16 @@ export function logicPanel({
         composer.append(state);
       }
       composer.append(then);
+      if (objects.length > 1)
+        connectObjects(
+          composer,
+          trigger,
+          then,
+          objects,
+          targets,
+          () => portsOpen,
+          (v) => (portsOpen = v),
+        );
       definition = null;
       if (flow.action === "text" || flow.action === "color") {
         then.append(
@@ -468,17 +509,17 @@ export function logicPanel({
         const event = events[flow.event] || flow.event;
         const number = flow.variable ?? "counter";
         const op =
-          flow.operation === "set"
-            ? "="
-            : flow.operation === "multiply"
-              ? "×"
-              : "+";
+          { set: "=", multiply: "×", divide: "÷", remainder: "%" }[
+            flow.operation
+          ] || "+";
         const value = flow.delta ?? (flow.action === "counter" ? 1 : 0);
         summary.replaceChildren(el("strong", event + " · " + flow.source));
         if (flow.condition && flow.condition !== "always")
           summary.append(
             el("span", conditions[flow.condition] || flow.condition),
           );
+        if (flow.repeat > 1)
+          summary.append(el("span", "Repeat × " + flow.repeat));
         if (usesNumber)
           summary.append(el("span", number + " " + op + " " + value));
         summary.append(
@@ -579,4 +620,82 @@ export function logicPanel({
     );
     list.append(card);
   }
+}
+
+// Wiring a node uses the same change handlers and validation as the compact
+// editor. No second graph or detached workflow draft is persisted.
+function connectObjects(
+  composer,
+  trigger,
+  then,
+  objects,
+  targets,
+  opened,
+  remember,
+) {
+  const graph = el("details", null, "wire-objects");
+  const nodes = el("div", null, "object-nodes");
+  const info = el(
+    "p",
+    "Choose or drag an object, then connect its event or action port.",
+    "hint",
+  );
+  info.setAttribute("role", "status");
+  graph.append(el("summary", "Connect object nodes"), info, nodes);
+  graph.open = opened();
+  graph.ontoggle = () => {
+    if (graph.isConnected) remember(graph.open);
+  };
+  composer.insertBefore(graph, trigger);
+  const type = "application/x-forma-object";
+  let chosen;
+  const ports = [];
+  function selectObject(o) {
+    chosen = o;
+    for (const b of nodes.children)
+      b.setAttribute("aria-pressed", String(b.dataset.object === o.id));
+    info.textContent = o.id + " selected · choose a compatible port.";
+    for (const { button, valid } of ports) button.disabled = !valid(o.id);
+  }
+  for (const o of objects) {
+    const b = btn(o.id, () => selectObject(o), "object-node", "box");
+    b.dataset.object = o.id;
+    b.draggable = true;
+    b.ondragstart = (e) => {
+      e.dataTransfer.setData(type, o.id);
+      selectObject(o);
+    };
+    nodes.append(b);
+  }
+  function port(host, label, title, allowed) {
+    const field = host.querySelector('[aria-label="' + label + '"]');
+    const valid = (id) => allowed.some((o) => o.id === id);
+    function connect(id) {
+      if (!valid(id)) return;
+      remember(true);
+      field.value = id;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      info.textContent = "Connected " + id + " · " + title;
+    }
+    const button = btn(title, () => connect(chosen?.id), "connect-port");
+    button.disabled = true;
+    ports.push({ button, valid });
+    host.querySelector("h3").append(button);
+    host.ondragover = (e) => {
+      if (e.dataTransfer.types.includes(type) && valid(chosen?.id)) {
+        e.preventDefault();
+        host.classList.add("connecting");
+      }
+    };
+    host.ondragleave = () => host.classList.remove("connecting");
+    host.ondrop = (e) => {
+      host.classList.remove("connecting");
+      if (!e.dataTransfer.types.includes(type)) return;
+      e.preventDefault();
+      connect(e.dataTransfer.getData(type));
+    };
+  }
+  port(trigger, "When object", "Connect event", objects);
+  port(then, "Target object", "Connect action", targets);
 }

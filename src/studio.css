@@ -1118,3 +1118,71 @@ aside {
   padding: 4px 7px;
   color: var(--violet);
 }
+
+.trace summary,
+.wire-objects summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--violet);
+  padding: 8px 0;
+}
+.wire-objects {
+  margin: 12px 0;
+}
+.object-nodes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 156px;
+  overflow: auto;
+}
+.object-node {
+  border: 1px solid var(--line);
+  background: #fff;
+  cursor: grab;
+}
+.object-node[aria-pressed="true"],
+.object-node:hover {
+  background: var(--pale);
+  border-color: var(--violet);
+}
+.connect-port {
+  display: none;
+  font-weight: 500;
+  font-size: 12px;
+  text-transform: none;
+  padding: 4px 8px;
+  background: var(--pale);
+  margin-left: 12px;
+}
+.wire-objects[open] ~ .group .connect-port {
+  display: inline-flex;
+}
+#special .composer .group {
+  position: relative;
+  margin: 18px 0;
+  border: 1px solid #e4deef;
+}
+.composer .group + .group::before {
+  content: "";
+  position: absolute;
+  top: -20px;
+  left: 30px;
+  width: 2px;
+  height: 18px;
+  background: #aa96e1;
+}
+.composer .group + .group::after {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: 26px;
+  width: 8px;
+  height: 8px;
+  background: var(--violet);
+  border-radius: 50%;
+  border: 1px solid white;
+}
+#special .composer .group.connecting {
+  outline: 2px solid var(--violet);
+}

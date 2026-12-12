@@ -54,44 +54,66 @@ function startWorkflows(list) {
           : root;
     if (!states.has(owner)) states.set(owner, new Map());
     const state = states.get(owner);
-    const previous = Number(state.get(flow.variable) ?? flow.initial ?? 0);
-    if (flow.condition === "positive" && previous <= 0) return;
-    if (flow.condition === "zero" && previous !== 0) return;
-    if (flow.condition === "filled" && !source.value?.trim()) return;
-    if (flow.condition === "empty" && source.value?.trim()) return;
-    const amount = Number(flow.delta ?? 0);
-    let value = previous + amount;
-    if (flow.operation === "set") value = amount;
-    if (flow.operation === "multiply") value = previous * amount;
-    if (!Number.isFinite(value))
-      throw Error("Invalid number for " + flow.variable);
-    if (flow.variable !== undefined || flow.action === "counter")
-      state.set(flow.variable, value);
-    switch (flow.action) {
-      case "text":
-        target.textContent = flow.value;
-        break;
-      case "counter":
-        target.textContent = String(value);
-        break;
-      case "color":
-        target.style.backgroundColor = flow.value;
-        break;
-      case "copy":
-        target.textContent = source.value;
-        break;
-      case "toggle":
-        target.hidden = !target.hidden;
-        break;
-      case "show":
-        target.hidden = false;
-        break;
-      case "hide":
-        target.hidden = true;
-        break;
-      case "call":
-        flow.run(source, target, value, event);
-        break;
+    const repeat = flow.repeat ?? 1;
+    if (!Number.isInteger(repeat) || repeat < 1 || repeat > 100)
+      throw Error("Repeat must be a whole number from 1 to 100.");
+    for (let iteration = 1; iteration <= repeat; iteration++) {
+      const previous = Number(state.get(flow.variable) ?? flow.initial ?? 0);
+      if (flow.condition === "positive" && previous <= 0) return;
+      if (flow.condition === "zero" && previous !== 0) return;
+      if (flow.condition === "filled" && !source.value?.trim()) return;
+      if (flow.condition === "empty" && source.value?.trim()) return;
+      const amount = Number(flow.delta ?? 0);
+      let value = previous + amount;
+      if (flow.operation === "set") value = amount;
+      if (flow.operation === "multiply") value = previous * amount;
+      if (flow.operation === "divide") value = previous / amount;
+      if (flow.operation === "remainder") value = previous % amount;
+      if (!Number.isFinite(value))
+        throw Error("Invalid number for " + flow.variable);
+      if (flow.variable !== undefined || flow.action === "counter")
+        state.set(flow.variable, value);
+      switch (flow.action) {
+        case "text":
+          target.textContent = flow.value;
+          break;
+        case "counter":
+          target.textContent = String(value);
+          break;
+        case "color":
+          target.style.backgroundColor = flow.value;
+          break;
+        case "copy":
+          target.textContent = source.value;
+          break;
+        case "toggle":
+          target.hidden = !target.hidden;
+          break;
+        case "show":
+          target.hidden = false;
+          break;
+        case "hide":
+          target.hidden = true;
+          break;
+        case "call":
+          flow.run(source, target, value, event);
+          break;
+      }
+      if (typeof globalThis.formaWorkflowTrace === "function") {
+        globalThis.formaWorkflowTrace({
+          source: flow.source,
+          target: flow.target,
+          action: flow.action,
+          event: flow.event,
+          variable: flow.variable,
+          scope: flow.scope ?? "instance",
+          instance: root.host?.id,
+          iteration,
+          repeat,
+          previous,
+          value,
+        });
+      }
     }
   }
   function listen(root) {

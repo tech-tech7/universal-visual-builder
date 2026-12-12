@@ -46,6 +46,13 @@ function validate(ix, flow, steps) {
   for (const key of ["initial", "delta"])
     if (flow[key] !== undefined && !Number.isFinite(flow[key]))
       throw Error("Enter a finite number for " + key + ".");
+  if (
+    flow.repeat !== undefined &&
+    (!Number.isInteger(flow.repeat) || flow.repeat < 1 || flow.repeat > 100)
+  )
+    throw Error("Repeat must be a whole number from 1 to 100.");
+  if (["divide", "remainder"].includes(flow.operation) && !flow.delta)
+    throw Error("Use a nonzero divisor.");
   if (["input", "change"].includes(flow.event) && !acceptsInput(source))
     throw Error("Choose a field for this event.");
   if (["empty", "filled"].includes(flow.condition) && !acceptsInput(source))

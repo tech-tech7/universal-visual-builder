@@ -1,3 +1,4 @@
+import { checkNodes } from "./nodes-browser.mjs";
 import { checkStyles } from "./style-browser.mjs";
 import { checkDesign } from "./design-browser.mjs";
 import {
@@ -63,6 +64,7 @@ const executablePath =
 let browser;
 try {
   browser = await chromium.launch({ executablePath });
+  await checkNodes(browser, base, exported);
   await checkStyles(browser, base, exported);
   await checkDesign(browser, base);
   await checkInstanceCounters(browser, base, exported);

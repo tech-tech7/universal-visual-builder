@@ -2059,9 +2059,15 @@ function preview(path = pagePath, candidate = files()) {
   const logger = doc.createElement("script");
   logger.textContent =
     "for(const k of ['log','warn','error']){const f=console[k];console[k]=(...args)=>{parent.postMessage({formaLog:k+' · '+args.map(String).join(' ')},'*');f.apply(console,args)}};window.addEventListener('error',e=>parent.postMessage({formaLog:e.message},'*'));";
+  logger.textContent +=
+    "globalThis.formaWorkflowTrace=t=>parent.postMessage({formaTrace:[t.instance,t.source,t.event,'→',t.target,t.action,t.iteration+'/'+t.repeat,t.variable?t.scope+' · '+t.variable+' '+t.previous+' → '+t.value:''].filter(Boolean).join(' ')},'*');";
   doc.head.querySelector("meta[http-equiv]").after(logger);
   const logs = el("div", null, "console");
   logs.id = "console";
+  const trace = el("details", null, "trace");
+  const events = el("div", null, "console");
+  events.id = "workflowTrace";
+  trace.append(el("summary", "Workflow trace"), events);
   for (const warning of warnings) logs.append(el("p", warning));
   const nav = doc.createElement("script");
   nav.textContent =
@@ -2072,6 +2078,7 @@ function preview(path = pagePath, candidate = files()) {
     candidate === files() ? "Live preview" : "Test workflow · unsaved changes",
     frame,
     logs,
+    trace,
   );
 }
 $("modal").addEventListener("close", () => {
@@ -2094,6 +2101,14 @@ window.addEventListener("message", (e) => {
       notify(
         "Preview supports local project pages. External links run in exported apps.",
       );
+  }
+  if (typeof e.data?.formaTrace === "string") {
+    const panel = $("workflowTrace");
+    if (panel) {
+      if (panel.childElementCount >= 100) panel.firstElementChild.remove();
+      panel.append(el("p", e.data.formaTrace.slice(0, 1000)));
+      panel.scrollTop = panel.scrollHeight;
+    }
   }
   if (typeof e.data?.formaLog === "string") {
     const panel = $("console");
