@@ -1,4 +1,14 @@
 import "./studio.css";
+import { handles, moveDelta, moveGuides, vectorTool } from "./canvas-tools.js";
+import {
+  layerPanel,
+  shiftLayer,
+  visibility,
+  unlockable,
+  groupLayers,
+  canContain,
+} from "./layers.js";
+import { boxOf, alignment, addStroke, px } from "./geometry.js";
 import { logicPanel, workflowTitle } from "./logic-ui.js";
 import { openLibrary, SaveConflict } from "./library.js";
 import { libraryDialogs } from "./library-ui.js";
@@ -26,7 +36,7 @@ import {
   adoptKeys,
   changeText,
   setStyles,
-  moveInto,
+  setManyStyles,
   insertHtml,
   nodeSource,
   uniqueId,
@@ -161,8 +171,21 @@ function activate(head, initial = false) {
   if (!initial) resetView();
 }
 const closedFolders = new Set();
+const layers = { search: "", closed: new Set() };
+const overlay = $("selectionOverlay");
+const sketch = vectorTool(
+  $("boardBox"),
+  safe((kind, points) => {
+    const result = addStroke(files(), kind, points, pagePath);
+    tool = "Select";
+    commit(result.files, result.id);
+  }),
+);
 function resetView() {
   closedFolders.clear();
+  layers.closed.clear();
+  layers.search = "";
+  sketch.reset();
   interruptedSelection = undefined;
   editor.reset();
   selected = "";
@@ -233,6 +256,7 @@ function conflictDialog() {
 }
 function commit(next, id = selected, base = history.revision) {
   history.editFiles(base, next, pagePath);
+  if (id !== selected || !multiple.has(id)) multiple = new Set(id ? [id] : []);
   selected = id;
   refresh(false);
 }
@@ -255,6 +279,7 @@ function paintCanvas() {
 }
 let interruptedSelection;
 function refresh(reconcile = true) {
+  sketch.reset();
   if (!Object.hasOwn(files(), pagePath)) pagePath = HTML;
   const previous = ix;
   updateIndex();
@@ -297,6 +322,7 @@ function openInteraction(at) {
   render(at);
 }
 function setMode(m) {
+  sketch.reset();
   mode = m;
   render();
   if (m === "Code") editor.focus();
@@ -408,7 +434,9 @@ function status() {
         ? "Selected · " + selected
         : tool === "Select"
           ? "Select an object or choose a drawing tool"
-          : "Drag on the artboard to draw " + tool.toLowerCase());
+          : tool === "Pen"
+            ? "Drag anchors for curves · Enter to finish · Esc to cancel"
+            : "Drag on the artboard to draw " + tool.toLowerCase());
 }
 function renderCode() {
   if (!Object.hasOwn(files(), file)) file = HTML;
@@ -500,6 +528,7 @@ function render(editAt) {
   status();
 }
 function pickTool(k) {
+  sketch.reset();
   tool = k;
   message = "";
   if (!["Design", "Split"].includes(mode)) mode = "Design";
@@ -507,20 +536,29 @@ function pickTool(k) {
 }
 function renderDock() {
   $("toolDock").replaceChildren(
-    ...["Select", "Pan", "Rectangle", "Ellipse", "Text", "Container"].map(
-      (k) => {
-        const b = btn(
-          "",
-          () => pickTool(k),
-          tool === k ? "active" : "",
-          k === "Select" ? "pointer" : k === "Pan" ? "move" : k,
-        );
-        b.title = k;
-        b.setAttribute("aria-label", k + " tool");
-        return b;
-      },
-    ),
+    ...[
+      "Select",
+      "Pan",
+      "Rectangle",
+      "Ellipse",
+      "Text",
+      "Container",
+      "Freehand",
+      "Pen",
+    ].map((k) => {
+      const b = btn(
+        "",
+        () => pickTool(k),
+        tool === k ? "active" : "",
+        k === "Select" ? "pointer" : k === "Pan" ? "move" : k,
+      );
+      b.title = k;
+      b.setAttribute("aria-label", k + " tool");
+      return b;
+    }),
   );
+  if (tool === "Pen")
+    $("toolDock").append(btn("Finish", () => sketch.submit(), "finish-path"));
 }
 function renderLeft() {
   $("leftTabs").replaceChildren(
@@ -539,7 +577,18 @@ function renderLeft() {
   panel.replaceChildren();
   if (tab === "Insert") {
     for (const [group, kinds] of [
-      ["Shapes", ["Rectangle", "Ellipse", "Line", "Polygon", "Vector"]],
+      [
+        "Shapes",
+        [
+          "Rectangle",
+          "Ellipse",
+          "Line",
+          "Polygon",
+          "Vector",
+          "Freehand",
+          "Pen",
+        ],
+      ],
       [
         "Elements",
         [
@@ -551,13 +600,19 @@ function renderLeft() {
           "Form",
           "Container",
           "Link",
+          "Heading",
+          "Paragraph",
+          "Textarea",
+          "Checkbox",
+          "Audio",
+          "Divider",
         ],
       ],
     ]) {
       const palette = el("div", null, "palette");
       for (const k of kinds) {
         const b = btn(k, () => pickTool(k), tool === k ? "active" : "", k);
-        b.draggable = true;
+        b.draggable = Object.hasOwn(tools, k);
         b.ondragstart = (e) => e.dataTransfer.setData("text/x-forma-tool", k);
         palette.append(b);
       }
@@ -593,29 +648,24 @@ function renderLeft() {
         manage: fileDialog,
       }),
     );
-  else {
-    const list = el("div", null, "stack");
-    for (const o of ix.issues.length ? [] : ix.objects.values()) {
-      const b = btn(
-        o.id,
-        (e) => pick(o.id, e.shiftKey),
-        multiple.has(o.id) ? "active" : "",
-        o.tag === "template" ? "box" : "layers",
-      );
-      let depth = 0;
-      for (let p = o.parent; p; p = ix.objects.get(p)?.parent) depth++;
-      b.style.paddingLeft = 6 + Math.min(5, depth) * 9 + "px";
-      list.append(b);
-    }
+  else if (ix.issues.length)
+    panel.append(el("p", "Repair source to edit layers.", "warn"));
+  else
     panel.append(
-      section(
-        "Object hierarchy",
-        list.childElementCount
-          ? list
-          : el("p", "Your objects appear here as you draw.", "hint"),
-      ),
+      layerPanel(ix, multiple, layers, {
+        pick,
+        drop: safe((id, target, zone) =>
+          commit(shiftLayer(files(), id, target, zone, pagePath), id),
+        ),
+        lock: safe((id, locked) =>
+          commit(
+            attribute(files(), id, "data-locked", String(locked), pagePath),
+            id,
+          ),
+        ),
+        visibility: safe((id) => commit(visibility(files(), id, pagePath), id)),
+      }),
     );
-  }
 }
 function cssField(label, prop, fallback = "") {
   const rules = ix.styles.get(selected) || [],
@@ -892,6 +942,8 @@ function renderInspector() {
     );
     panel.append(section("Interactions", links));
   }
+  if (multiple.size > 1 && ["Design", "Split"].includes(mode))
+    panel.append(arrangePanel());
   const canText =
     o.loc.endTag && !o.node.childNodes.some((c) => c.nodeName !== "#text");
   const content = [];
@@ -1013,7 +1065,16 @@ function renderInspector() {
         "list-item",
         "box",
       ),
-      btn("Group selected", groupSelection, "list-item", "layers"),
+      ...(multiple.size < 2
+        ? [
+            btn(
+              "Group selected",
+              () => groupSelection("free"),
+              "list-item",
+              "layers",
+            ),
+          ]
+        : []),
       btn("Inspect dependencies", () => setMode("Graph"), "list-item", "graph"),
     ),
   );
@@ -1203,7 +1264,7 @@ function moveDialog() {
     if (
       dest.id === selected ||
       (dest.id &&
-        (!dest.loc.endTag ||
+        (!canContain(dest) ||
           (dest.loc.startOffset >= o.loc.startOffset &&
             dest.loc.endOffset <= o.loc.endOffset)))
     )
@@ -1212,19 +1273,7 @@ function moveDialog() {
       btn(
         dest.id || "Artboard",
         safe(() => {
-          const f = moveInto(files(), selected, dest.id, pagePath);
-          commit(
-            setStyles(
-              f,
-              selected,
-              {
-                position: dest.id ? "relative" : "absolute",
-                left: "0px",
-                top: "0px",
-              },
-              pagePath,
-            ),
-          );
+          commit(shiftLayer(files(), selected, dest.id, "inside", pagePath));
           $("modal").close();
         }),
         "outline",
@@ -1233,41 +1282,67 @@ function moveDialog() {
   }
   modal("Move " + o.id, list);
 }
-function groupSelection() {
-  safe(() => {
-    const members = [...multiple].filter((id) => {
-      for (let p = ix.objects.get(id)?.parent; p; p = ix.objects.get(p)?.parent)
-        if (multiple.has(p)) return false;
-      return true;
-    });
-    if (!members.length)
-      throw Error("Select objects in Layers. Shift-click to select several.");
-    const parent = ix.objects.get(members[0]).parent;
-    if (members.some((id) => ix.objects.get(id).parent !== parent))
-      throw Error("Group objects under the same parent.");
-    let { id, files: next } = addObject(
-      files(),
-      "Container",
-      { x: 32, y: 32 },
-      parent,
-      pagePath,
-    );
-    for (const key of members) {
-      next = moveInto(next, key, id, pagePath);
-      next = setStyles(
-        next,
-        key,
-        {
-          position: "relative",
-          left: "0px",
-          top: "0px",
-        },
-        pagePath,
+function selectionBoxes() {
+  const doc = $("canvas").contentDocument;
+  const boxes = [...multiple].map((id) => {
+    if (!unlockable(ix, id))
+      throw Error("Unlock selected layers before arranging them.");
+    const node = doc.getElementById(id);
+    if (!node?.getClientRects().length)
+      throw Error("Choose visible objects on the canvas.");
+    const box = boxOf(node);
+    if (box.position !== "absolute")
+      throw Error(
+        "Arrange freeform objects with absolute positioning. Use layout controls for items in flow.",
       );
-    }
-    multiple.clear();
-    commit(next, id);
+    return box;
+  });
+  if (
+    !boxes.length ||
+    boxes.some((b) => ix.objects.get(b.id).parent !== object()?.parent)
+  )
+    throw Error("Select sibling objects.");
+  return boxes;
+}
+function groupSelection(layout) {
+  safe(() => {
+    const result = groupLayers(files(), selectionBoxes(), layout, pagePath);
+    commit(result.files, result.id);
   })();
+}
+function arrangePanel() {
+  const grid = el("div", null, "arrange-grid");
+  for (const [name, code] of [
+    ["Left", "start-x"],
+    ["Center X", "center-x"],
+    ["Right", "end-x"],
+    ["Top", "start-y"],
+    ["Center Y", "center-y"],
+    ["Bottom", "end-y"],
+    ["Space X", "space-x"],
+    ["Space Y", "space-y"],
+  ]) {
+    const control = btn(
+      name,
+      safe(() =>
+        commit(
+          setManyStyles(files(), alignment(selectionBoxes(), code), pagePath),
+        ),
+      ),
+      "outline",
+    );
+    control.disabled = code.startsWith("space") && multiple.size < 3;
+    grid.append(control);
+  }
+  return section(
+    "Arrange · " + multiple.size + " selected",
+    grid,
+    row(
+      btn("Row", () => groupSelection("row"), "outline"),
+      btn("Column", () => groupSelection("column"), "outline"),
+    ),
+    btn("Group selected", () => groupSelection("free"), "list-item", "layers"),
+  );
 }
 function renameDialog() {
   const original = selected,
@@ -1389,6 +1464,7 @@ function sizeBoard() {
   iframe.style.width = viewport + "px";
   iframe.style.height = boardHeight + "px";
   iframe.style.transform = "scale(" + scale + ")";
+  scheduleHandles();
   $("dims").textContent = viewport + " × " + boardHeight;
   $("zoom").textContent = Math.round(scale * 100) + "%";
   stage.style.backgroundImage = grid ? "" : "none";
@@ -1411,6 +1487,42 @@ function sizeBoard() {
   );
 }
 const quant = (n) => (snap ? Math.round(n / 8) * 8 : Math.round(n));
+let paintRequest;
+function scheduleHandles() {
+  cancelAnimationFrame(paintRequest);
+  paintRequest = requestAnimationFrame(() => {
+    if ($("stage").hidden) return;
+    const doc = $("canvas").contentDocument,
+      base = history.revision;
+    sketch.resize(scale, viewport, boardHeight, doc?.defaultView);
+    if (drag || tool !== "Select") {
+      overlay.replaceChildren();
+      return;
+    }
+    function reset() {
+      invalidateCanvas($("canvas"));
+      paintCanvas();
+      scheduleHandles();
+    }
+    handles({
+      doc,
+      overlay,
+      scale,
+      ix,
+      selected,
+      ids: multiple,
+      cancel: reset,
+      save: safe((id, props) => {
+        try {
+          history.checkRevision(base);
+          commit(setStyles(files(), id, props, pagePath), id, base);
+        } finally {
+          reset();
+        }
+      }),
+    });
+  });
+}
 function wireCanvas() {
   const doc = $("canvas").contentDocument;
   if (!doc?.body) return;
@@ -1418,6 +1530,11 @@ function wireCanvas() {
   doc.documentElement.style.cursor =
     tool === "Select" ? "default" : tool === "Pan" ? "grab" : "crosshair";
   doc.documentElement.style.touchAction = "none";
+  doc.onscroll = scheduleHandles;
+  doc.onkeydown = (e) => {
+    if (tool === "Pen" && e.key === "Enter") sketch.submit();
+    if (e.key === "Escape") pickTool("Select");
+  };
   doc.onsubmit = (e) => e.preventDefault();
   doc.ondragover = (e) => e.preventDefault();
   doc.ondrop = safe((e) => {
@@ -1457,6 +1574,10 @@ function wireCanvas() {
       notify("Resolve the source conflict first.");
       return;
     }
+    if (["Freehand", "Pen"].includes(tool)) {
+      sketch.start(e, tool, doc);
+      return;
+    }
     if (tool === "Select") {
       if (!id) {
         pick("");
@@ -1470,10 +1591,11 @@ function wireCanvas() {
         startY: e.clientY,
         x: parseFloat(style.left) || 0,
         y: parseFloat(style.top) || 0,
-        w: hit.offsetWidth,
-        h: hit.offsetHeight,
+        w: boxOf(hit).w,
+        h: boxOf(hit).h,
+        guides: moveGuides(hit, doc),
         resize: e.altKey,
-        locked: hit.dataset.locked === "true",
+        locked: !unlockable(ix, id),
         hit,
         extend: e.shiftKey,
       };
@@ -1513,7 +1635,10 @@ function wireCanvas() {
       if (d.resize) {
         d.hit.style.width = Math.max(8, d.w + dx) + "px";
         d.hit.style.height = Math.max(8, d.h + dy) + "px";
-      } else d.hit.style.translate = dx + "px " + dy + "px";
+      } else {
+        const delta = moveDelta(d, dx, dy, snap && !e.ctrlKey, overlay, scale);
+        d.hit.style.translate = px(delta.x) + " " + px(delta.y);
+      }
     }
   };
   doc.onpointercancel = () => {
@@ -1547,12 +1672,13 @@ function wireCanvas() {
       } else if (d.locked || Math.abs(dx) + Math.abs(dy) < 4)
         pick(d.id, d.extend);
       else {
+        const delta = moveDelta(d, dx, dy, snap && !e.ctrlKey, overlay, scale);
         const style = d.resize
           ? {
               width: Math.max(8, quant(d.w + dx)) + "px",
               height: Math.max(8, quant(d.h + dy)) + "px",
             }
-          : { left: quant(d.x + dx) + "px", top: quant(d.y + dy) + "px" };
+          : { left: px(d.x + delta.x), top: px(d.y + delta.y) };
         if (
           !d.resize &&
           doc.defaultView.getComputedStyle(d.hit).position === "static"
@@ -1564,6 +1690,7 @@ function wireCanvas() {
     })();
     d.ghost?.remove();
     if (d.hit?.isConnected) paintCanvas();
+    scheduleHandles();
   };
 }
 function showSource(path, start, end = start) {
@@ -1964,6 +2091,7 @@ function setup() {
     }
     if (e.key === "Delete" && selected) confirmDelete();
     if (e.key === "Escape") pickTool("Select");
+    if (e.key === "Enter" && tool === "Pen") sketch.submit();
   });
   render();
   if (loadError) notify(loadError);

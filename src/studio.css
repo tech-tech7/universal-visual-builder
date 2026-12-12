@@ -885,3 +885,165 @@ aside {
   font-size: 12px;
   line-height: 1.6;
 }
+
+/* Coordinates in editor pixels keep handles usable at every zoom level. */
+#selectionOverlay,
+.sketch {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.selection-box {
+  position: absolute;
+  outline: 1.5px solid #7452dc;
+}
+.grip {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+  background: white;
+  padding: 0;
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid #7048d9;
+  border-radius: 3px;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 1px 4px #29136920;
+}
+.grip:hover {
+  background: #ede6ff;
+}
+.grip.nw,
+.grip.se {
+  cursor: nwse-resize;
+}
+.grip.ne,
+.grip.sw {
+  cursor: nesw-resize;
+}
+.grip.nw,
+.grip.ne {
+  top: 0;
+}
+.grip.sw,
+.grip.se {
+  top: 100%;
+}
+.grip.nw,
+.grip.sw {
+  left: 0;
+}
+.grip.ne,
+.grip.se {
+  left: 100%;
+}
+.grip.rotate {
+  left: 50%;
+  top: -23px;
+  border-radius: 50%;
+  width: 13px;
+  height: 13px;
+  cursor: grab;
+}
+.grip.rotate:after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  height: 17px;
+  width: 1px;
+  background: #7452dc;
+}
+.smart-guide {
+  position: absolute;
+  background: #ed3978;
+  inset: 0;
+}
+.smart-guide.left {
+  width: 1px;
+}
+.smart-guide.top {
+  height: 1px;
+}
+#toolDock .finish-path {
+  width: auto;
+  color: var(--violet);
+  font-weight: 600;
+  padding: 6px;
+}
+.layer-tree {
+  padding: 10px 7px;
+}
+.layer-tree input {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #dedde5;
+  border-radius: 6px;
+}
+.layer-root {
+  font-size: 11px;
+  color: #696477;
+  padding: 11px 4px;
+}
+.layer {
+  display: flex;
+  align-items: center;
+  border-radius: 5px;
+  height: 31px;
+}
+.layer:hover {
+  background: #f6f5fa;
+}
+.layer.chosen {
+  color: #5139ad;
+  background: #eee9ff;
+}
+.layer button {
+  padding: 4px;
+  color: inherit;
+  min-width: 20px;
+  font-size: 12px;
+}
+.layer button svg {
+  width: 14px;
+  height: 14px;
+}
+.layer .layer-name {
+  display: block;
+  text-align: left;
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: grab;
+}
+.layer [aria-label^="Lock "],
+.layer [aria-label^="Hide "] {
+  opacity: 0.48;
+}
+.layer:hover button {
+  opacity: 1;
+}
+.layer[data-drop="before"] {
+  box-shadow: 0 -2px var(--violet);
+}
+.layer[data-drop="after"] {
+  box-shadow: 0 2px var(--violet);
+}
+.layer-tree [data-drop="inside"] {
+  outline: 2px solid var(--violet);
+}
+.arrange-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.arrange-grid button {
+  font-size: 11px;
+  padding: 6px 2px;
+}
+@media (pointer: coarse) {
+  .grip {
+    width: 17px;
+    height: 17px;
+  }
+}

@@ -7,7 +7,7 @@ const tags = new Set(
   ),
 );
 const attrs = new Set(
-  "id class style title alt type placeholder value checked disabled required min max pattern name role hidden width height viewBox d points fill stroke stroke-width x y x1 x2 y1 y2 cx cy r rx ry controls".split(
+  "id class style title alt type placeholder value checked disabled required min max pattern name role hidden width height viewBox preserveAspectRatio d points fill stroke stroke-width x y x1 x2 y1 y2 cx cy r rx ry controls".split(
     " ",
   ),
 );

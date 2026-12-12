@@ -1,3 +1,4 @@
+import { relativePath } from "./files.js";
 import { idRefs, keyAttribute, newKeyAttribute } from "./documents.js";
 import {
   editable,
@@ -59,6 +60,18 @@ export const tools = {
     140,
     { display: "grid", gap: "8px", padding: "16px", background: "#efedf4" },
   ],
+  Heading: ["h1", 270, 56, { "font-size": "36px", margin: "0" }, "Heading"],
+  Paragraph: [
+    "p",
+    260,
+    80,
+    { "line-height": "1.5", margin: "0" },
+    "Write your paragraph here.",
+  ],
+  Textarea: ["textarea", 230, 92, { padding: "8px", "border-radius": "6px" }],
+  Checkbox: ["input", 22, 22, { "accent-color": "#6551c9" }],
+  Audio: ["audio", 270, 54, {}],
+  Divider: ["hr", 240, 2, { border: "0", background: "#dedde5", margin: "0" }],
   Vector: ["svg", 120, 100, { fill: "#7760c6" }],
 };
 export function addObject(files, kind, box = {}, parent, page = HTML) {
@@ -66,17 +79,21 @@ export function addObject(files, kind, box = {}, parent, page = HTML) {
     [tag, w, h, style, text = ""] = tools[kind],
     id = uniqueId(ix, kind.toLowerCase());
   const attrs =
-    kind === "Link"
-      ? ' href="index.html"'
-      : kind === "Input"
-        ? ' placeholder="Enter text"'
-        : kind === "Video"
-          ? " controls"
-          : kind === "Image"
-            ? ' alt="Image"'
-            : kind === "Vector"
-              ? ' viewBox="0 0 100 100"'
-              : "";
+    kind === "Checkbox"
+      ? ' type="checkbox" aria-label="Checkbox"'
+      : kind === "Audio"
+        ? " controls"
+        : kind === "Link"
+          ? ' href="' + relativePath(page, HTML) + '"'
+          : kind === "Input"
+            ? ' placeholder="Enter text"'
+            : kind === "Video"
+              ? " controls"
+              : kind === "Image"
+                ? ' alt="Image"'
+                : kind === "Vector"
+                  ? ' viewBox="0 0 100 100"'
+                  : "";
   const content =
     kind === "Vector" ? '<path d="M5 85 Q25 0 55 45 T95 15 L95 90 Z"/>' : text;
   const fragment =
@@ -87,7 +104,9 @@ export function addObject(files, kind, box = {}, parent, page = HTML) {
     '" ' +
     newKeyAttribute() +
     attrs +
-    (["input", "img"].includes(tag) ? ">" : ">" + content + "</" + tag + ">");
+    (["input", "img", "hr"].includes(tag)
+      ? ">"
+      : ">" + content + "</" + tag + ">");
   const result = insertHtml(files, fragment, parent, page);
   return {
     id,

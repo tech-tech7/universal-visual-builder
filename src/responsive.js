@@ -1,6 +1,13 @@
 import { requireSinglePage } from "./documents.js";
 import postcss from "postcss";
-import { editable, CSS, HTML } from "./source.js";
+import {
+  editable,
+  CSS,
+  HTML,
+  styleRule,
+  declarations,
+  writeSheet,
+} from "./source.js";
 export function breakpointStyle(files, id, width, prop, value, page = HTML) {
   const ix = editable(files, page);
   if (!ix.objects.has(id) || !/^[-_a-zA-Z][\w-]*$/.test(id))
@@ -19,19 +26,6 @@ export function breakpointStyle(files, id, width, prop, value, page = HTML) {
     media = postcss.atRule({ name: "media", params });
     ix.sheet.append(media);
   }
-  const rules = (media.nodes || []).filter(
-    (n) => n.type === "rule" && n.selector === "#" + id,
-  );
-  if (rules.length > 1)
-    throw Error("Several matching rules exist. Edit CSS to resolve.");
-  const rule = rules[0] || postcss.rule({ selector: "#" + id });
-  if (!rules.length) media.append(rule);
-  const decls = (rule.nodes || []).filter(
-    (n) => n.type === "decl" && n.prop === prop,
-  );
-  if (decls.length > 1)
-    throw Error("Several matching declarations exist. Edit CSS to resolve.");
-  if (decls.length) decls[0].value = value;
-  else rule.append({ prop, value });
-  return { ...files, [CSS]: ix.sheet.toString() };
+  declarations(styleRule(media, "#" + id), { [prop]: value });
+  return writeSheet(files, ix.sheet);
 }
