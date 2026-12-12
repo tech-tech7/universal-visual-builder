@@ -30,6 +30,8 @@ export async function checkDesign(browser, base) {
   }
   try {
     await page.goto(base);
+    await field("Find tools or components").fill("rect");
+    assert.equal(await page.locator(".palette button:visible").count(), 1);
     await draw("Rectangle", 48, 64);
     await field("Resize se").waitFor();
     await dragGrip("Resize se", 48, 24);
@@ -64,7 +66,9 @@ export async function checkDesign(browser, base) {
     await click("Lock button-1", layer);
     await field("Resize se").waitFor({ state: "hidden" });
     await click("Unlock button-1", layer);
+    await layer.evaluate((n) => (window.layerTree = n));
     await click("rectangle-1", layer);
+    assert.equal(await layer.evaluate((n) => n === window.layerTree), true);
     await button("button-1", layer).click({ modifiers: ["Shift"] });
     await click("Top");
     assert.equal(

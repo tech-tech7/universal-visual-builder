@@ -81,6 +81,30 @@ export async function checkProjectFiles(browser, base, exportRoot) {
     });
     await canvas.locator("#enter").waitFor();
     await page.getByLabel("Active page").selectOption(about);
+    await click("Media library");
+    await page.getByLabel("Search project media").fill("logo");
+    await click("images/logo.png");
+    await canvas.locator("#image-1").evaluate((img) => img.decode());
+    await click("Accessibility");
+    await page
+      .getByRole("button", {
+        name: /Replace the placeholder image description/,
+      })
+      .click();
+    await page.getByLabel("Source editor").waitFor();
+    await page.getByLabel("Alternative text").fill("Team logo");
+    await page.getByLabel("Alternative text").press("Tab");
+    await click("Accessibility");
+    assert.match(await page.locator(".audit-list").innerText(), /No findings/);
+    await click("Close dialog");
+    const withImage = await exportedFiles(page);
+    assert.match(
+      withImage[about],
+      /src="..\/images\/logo.png"[^>]*id="image-1"/,
+    );
+    await page.locator("#undo").click();
+    await page.locator("#undo").click();
+    assert.equal((await exportedFiles(page))[about], sources[about]);
     assert.deepEqual(await assets(canvas), {
       color: "rgb(1, 72, 96)",
       background: 'url("data:image/png;base64,' + png.toString("base64") + '")',
@@ -90,6 +114,12 @@ export async function checkProjectFiles(browser, base, exportRoot) {
       .getByRole("button", { name: "Files" })
       .click();
     const filesPane = page.locator("#leftBody");
+    await page.getByLabel("Search files").fill("theme");
+    assert.equal(
+      await filesPane.getByRole("button", { name: "images/logo.png" }).count(),
+      0,
+    );
+    await page.getByLabel("Search files").fill("");
     await filesPane
       .getByRole("button", { name: "theme/main.css", exact: true })
       .click();

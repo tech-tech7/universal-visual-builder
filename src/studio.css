@@ -1186,3 +1186,72 @@ aside {
 #special .composer .group.connecting {
   outline: 2px solid var(--violet);
 }
+
+#status {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+#statusbar button {
+  white-space: nowrap;
+}
+.filter {
+  width: 100%;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  font-size: 12px;
+  min-width: 0;
+  background: #faf9fc;
+}
+#leftBody > .filter {
+  width: calc(100% - 20px);
+  margin: 10px;
+}
+#leftBody > .list-item {
+  padding-left: 15px;
+  color: var(--violet);
+}
+.asset-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(116px, 1fr));
+  gap: 10px;
+  width: min(520px, 76vw);
+  max-height: 54vh;
+  overflow: auto;
+}
+.asset-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  min-height: 96px;
+}
+.asset-card img {
+  width: 100%;
+  height: 78px;
+  object-fit: contain;
+}
+.audit-list {
+  max-width: min(470px, 78vw);
+  max-height: 56vh;
+  overflow: auto;
+}
+.audit-list button {
+  white-space: normal;
+  text-align: left;
+}
+#modalContent > .hint {
+  max-width: 480px;
+}
+@media (max-width: 720px) {
+  #statusbar {
+    padding: 0 2px;
+  }
+  #statusbar button {
+    padding: 4px;
+    font-size: 10px;
+  }
+}

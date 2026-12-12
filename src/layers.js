@@ -170,6 +170,14 @@ export function groupLayers(files, boxes, layout, page = HTML) {
 }
 
 export function layerPanel(ix, selected, state, actions) {
+  selected = new Set(selected);
+  const rows = new Map();
+  actions.onReady((next) => {
+    for (const id of selected)
+      if (!next.has(id)) rows.get(id)?.classList.remove("chosen");
+    for (const id of next) rows.get(id)?.classList.add("chosen");
+    selected = new Set(next);
+  });
   const panel = el("div", null, "layer-tree");
   const search = el("input");
   search.type = "search";
@@ -204,6 +212,7 @@ export function layerPanel(ix, selected, state, actions) {
   function render() {
     const q = search.value.trim().toLowerCase();
     state.search = search.value;
+    rows.clear();
     list.replaceChildren();
     const folders = new Set(),
       visible = new Set();
@@ -237,6 +246,7 @@ export function layerPanel(ix, selected, state, actions) {
         null,
         "layer" + (selected.has(o.id) ? " chosen" : ""),
       );
+      rows.set(o.id, item);
       item.style.paddingLeft = Math.min(level, 5) * 10 + "px";
       item.draggable = unlockable(ix, o.id);
       item.ondragstart = (e) =>

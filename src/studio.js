@@ -1,3 +1,4 @@
+import { assetLibrary, showAudit, find } from "./navigator.js";
 import { styleDialog, animationPanel, variantControls } from "./style-panel.js";
 import "./studio.css";
 import { handles, moveDelta, moveGuides, vectorTool } from "./canvas-tools.js";
@@ -183,6 +184,7 @@ const sketch = vectorTool(
   }),
 );
 function resetView() {
+  leftCache = null;
   closedFolders.clear();
   layers.closed.clear();
   layers.search = "";
@@ -561,7 +563,23 @@ function renderDock() {
   if (tool === "Pen")
     $("toolDock").append(btn("Finish", () => sketch.submit(), "finish-path"));
 }
+let leftCache;
 function renderLeft() {
+  // Reuse large trees when only CSS, script or selection changed. UI callbacks
+  // resolve their operations against the current revision.
+  const key =
+    tab === "Layers"
+      ? !ix.issues.length
+        ? ix.objects
+        : null
+      : tab === "Files"
+        ? JSON.stringify([file, ...Object.keys(files())])
+        : JSON.stringify([tool, ...ix.templates.keys()]);
+  if (key && leftCache?.tab === tab && leftCache.key === key) {
+    if (tab === "Layers") leftCache.select(multiple);
+    return;
+  }
+  leftCache = { key, tab };
   $("leftTabs").replaceChildren(
     ...["Insert", "Layers", "Files"].map((t) =>
       btn(
@@ -577,6 +595,44 @@ function renderLeft() {
   const panel = $("leftBody");
   panel.replaceChildren();
   if (tab === "Insert") {
+    const search = find("Find tools or components", (q) => {
+      for (const group of panel.querySelectorAll(".group")) {
+        const buttons = group.querySelectorAll("button");
+        for (const b of buttons)
+          b.hidden = !b.textContent.toLowerCase().includes(q);
+        group.hidden = !!q && ![...buttons].some((b) => !b.hidden);
+      }
+    });
+    panel.append(
+      search,
+      btn(
+        "Media library",
+        safe(() => {
+          const owner = history,
+            base = owner.revision,
+            page = pagePath;
+          assetLibrary(
+            files(),
+            page,
+            () => newFileDialog(true),
+            (next, id) => {
+              if (owner !== history || pagePath !== page)
+                throw Error("Reopen the current page.");
+              const old = mode;
+              try {
+                if (!["Design", "Split"].includes(mode)) mode = "Design";
+                commit(next, id, base);
+              } catch (e) {
+                mode = old;
+                throw e;
+              }
+            },
+          );
+        }),
+        "list-item",
+        "image",
+      ),
+    );
     for (const [group, kinds] of [
       [
         "Shapes",
@@ -654,6 +710,9 @@ function renderLeft() {
   else
     panel.append(
       layerPanel(ix, multiple, layers, {
+        onReady: (select) => {
+          leftCache.select = select;
+        },
         pick,
         drop: safe((id, target, zone) =>
           commit(shiftLayer(files(), id, target, zone, pagePath), id),
@@ -1874,17 +1933,20 @@ function renderGraph() {
   let visible = all;
   if (selected) {
     const reach = (back) => {
+      const graph = new Map();
+      for (const r of all) {
+        const a = back ? r.to : r.from,
+          b = back ? r.from : r.to;
+        if (!graph.has(a)) graph.set(a, []);
+        graph.get(a).push(b);
+      }
       const seen = new Set([selected]),
         queue = [selected];
       while (queue.length) {
-        const item = queue.pop();
-        for (const r of all) {
-          const a = back ? r.to : r.from,
-            b = back ? r.from : r.to;
-          if (a === item && !seen.has(b)) {
-            seen.add(b);
-            queue.push(b);
-          }
+        for (const b of graph.get(queue.pop()) || []) {
+          if (seen.has(b)) continue;
+          seen.add(b);
+          queue.push(b);
         }
       }
       return seen;
@@ -2127,6 +2189,7 @@ window.addEventListener("beforeunload", (e) => {
   }
 });
 function setup() {
+  $("audit").onclick = safe(() => showAudit(ix, showSource));
   updateIndex();
   $("undo").innerHTML = icon("undo");
   $("redo").innerHTML = icon("redo");
