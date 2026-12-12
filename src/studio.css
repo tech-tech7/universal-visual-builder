@@ -1268,3 +1268,73 @@ aside {
   padding: 6px;
   outline: 0;
 }
+
+.block-tree {
+  border: 1px solid var(--line);
+  background: white;
+  padding: 12px;
+  border-radius: 10px;
+  overflow: auto;
+}
+.block-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.block-line .fold {
+  width: 24px;
+  color: var(--violet);
+}
+.block-title {
+  display: block;
+  text-align: left;
+  white-space: nowrap;
+  max-width: 56ch;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font:
+    12px/1.35 ui-monospace,
+    monospace;
+}
+.block-title[aria-pressed="true"] {
+  background: var(--pale);
+  color: #5133ae;
+  font-weight: 600;
+}
+.block-children {
+  border-left: 1px solid #d9d2eb;
+  padding-left: 7px;
+  margin-left: 11px;
+}
+.block-line .port {
+  font-size: 11px;
+  color: #66607e;
+}
+.block-source {
+  font:
+    12px/1.4 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #f5f4f9;
+  border-radius: 6px;
+  padding: 9px;
+  max-height: 14em;
+  overflow: auto;
+}
+.block-source.old {
+  background: #fff1ef;
+}
+.block-source.new {
+  background: #e8f8f1;
+}
+.expression-tools {
+  margin: 5px 0 12px;
+  padding-left: 10px;
+  border-left: 2px solid var(--pale);
+}
+.expression-tools summary {
+  color: var(--violet);
+  font-size: 11px;
+  cursor: pointer;
+}

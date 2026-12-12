@@ -6,8 +6,8 @@ import {
 } from "./documents.js";
 import { readFlows } from "./workflows.js";
 import postcss from "postcss";
-import { parseModule } from "./module-source.js";
-import { parse as jsParse } from "acorn";
+import { parseModule, parseProgram } from "./module-source.js";
+
 import { simple } from "acorn-walk";
 
 export const HTML = "index.html",
@@ -44,17 +44,7 @@ export function isDesignSourceValid(path, source) {
   }
 }
 const parseSheet = (source) => postcss.parse(source, { from: undefined });
-const parseScript = (source) => {
-  const comments = [];
-  const ast = jsParse(source, {
-    onComment: comments,
-    ecmaVersion: "latest",
-    sourceType: "script",
-    locations: true,
-  });
-  ast.comments = comments;
-  return ast;
-};
+const parseScript = (source) => parseProgram(source);
 
 export function analyze(files, page = HTML) {
   const document = indexDocument(page, files[page]);

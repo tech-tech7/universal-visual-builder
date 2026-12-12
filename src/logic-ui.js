@@ -111,6 +111,7 @@ export function workflowTitle(flow) {
   );
 }
 export async function logicPanel({
+  blocks,
   panel,
   inspector,
   ix,
@@ -130,6 +131,7 @@ export async function logicPanel({
   const title = el("div", null, "logic-title");
   title.append(
     el("h2", "Interactions"),
+    btn("JavaScript blocks", blocks, "outline", "code"),
     btn("Back to canvas", canvas, "outline", "design"),
   );
   workspace.append(title);

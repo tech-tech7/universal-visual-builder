@@ -1,3 +1,5 @@
+import previewForms from "./preview-forms.js?raw";
+import { blocksUI } from "./blocks-ui.js";
 import { assetLibrary, showAudit, find } from "./navigator.js";
 import { styleDialog, animationPanel, variantControls } from "./style-panel.js";
 import "./studio.css";
@@ -190,6 +192,7 @@ const sketch = vectorTool(
   }),
 );
 function resetView() {
+  blocksState = null;
   leftCache = null;
   closedFolders.clear();
   layers.closed.clear();
@@ -326,11 +329,14 @@ function runAction(fn) {
     } else if (result) commit(result);
   });
 }
+let blocksState;
 function openInteraction(at) {
+  blocksState = null;
   mode = "Logic";
   render(at);
 }
 function setMode(m) {
+  if (m !== "Logic") blocksState = null;
   sketch.reset();
   mode = m;
   render();
@@ -1956,7 +1962,12 @@ function renderLogic(editAt) {
   const owner = history,
     revision = history.revision,
     page = pagePath;
-  logicPanel({
+  const openBlocks = (path) => {
+    blocksState = { file: path, route: [], expanded: new Set() };
+    renderLogic();
+  };
+  const context = {
+    blocks: () => openBlocks(/\.m?js$/i.test(file) ? file : JS),
     panel: $("special"),
     inspector: $("inspector"),
     ix,
@@ -1973,7 +1984,19 @@ function renderLogic(editAt) {
       commit(next, id, revision);
       if (id) multiple = new Set([id]);
     },
-  });
+  };
+  if (blocksState && Object.hasOwn(files(), blocksState.file)) {
+    blocksUI({
+      ...context,
+      state: blocksState,
+      workflows: () => openInteraction(),
+      reveal: (...args) => {
+        blocksState = null;
+        showSource(...args);
+      },
+      reload: openBlocks,
+    });
+  } else logicPanel(context);
 }
 function renderGraph() {
   const p = $("special"),
@@ -2192,6 +2215,15 @@ function preview(path = pagePath, candidate = files()) {
   const nav = doc.createElement("script");
   nav.textContent =
     "document.addEventListener('click',e=>{const a=e.target.closest?.('a[href]');if(!a)return;const path=a.getAttribute('href');if(path.startsWith('#'))return;e.preventDefault();parent.postMessage({formaPage:path},'*')});";
+  if (doc.querySelector("form")) {
+    nav.textContent += "\n" + previewForms;
+    logs.append(
+      el(
+        "p",
+        "Preview dispatches local submit events for submit buttons. Network submission is disabled.",
+      ),
+    );
+  }
   doc.body.append(nav);
   frame.srcdoc = "<!doctype html>" + doc.documentElement.outerHTML;
   modal(

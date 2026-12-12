@@ -46,3 +46,29 @@ export function applyRanges(source, edits) {
   pieces.push(source.slice(end));
   return pieces.join("");
 }
+
+// Keep classic scripts in their original grammar. A module may be delivered
+// with either extension. Edits are checked in the grammar originally parsed.
+export function parseProgram(text, mode) {
+  function read(sourceType) {
+    const comments = [];
+    const ast = parse(text, {
+      sourceType,
+      ecmaVersion: "latest",
+      locations: true,
+      onComment: comments,
+    });
+    ast.comments = comments;
+    return ast;
+  }
+  if (mode) return read(mode);
+  try {
+    return read("script");
+  } catch (err) {
+    try {
+      return read("module");
+    } catch {
+      throw err;
+    }
+  }
+}
