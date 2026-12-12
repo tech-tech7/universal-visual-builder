@@ -139,6 +139,8 @@ function identifier(value) {
   return value;
 }
 function expression(value) {
+  if (/^[\t ]*[\r\n\u2028\u2029]/.test(value))
+    throw Error("Remove the leading line break.");
   const code = "async function check(){return (\n" + value + "\n);}";
   const ast = parseProgram(code, "script");
   const body = ast.body[0].body.body;
@@ -146,6 +148,7 @@ function expression(value) {
     ast.body.length !== 1 ||
     body.length !== 1 ||
     !body[0].argument ||
+    body[0].argument.type === "SequenceExpression" ||
     ast.comments.length
   )
     throw Error("Enter one expression. Keep comments in the source editor.");
@@ -197,8 +200,26 @@ export function makeStatement(kind, input) {
       );
     case "While":
       return "while (" + expression(v.Test) + ") {\n}";
-    case "Call":
-      return expression(v["Function or method"]) + "(" + v.Arguments + ");";
+    case "Call": {
+      const callable = expression(v["Function or method"]);
+      const statement = callable + "(" + v.Arguments + ");";
+      const probe = parseProgram(
+        "async function test(){" + statement + "}",
+        "script",
+      );
+      const calls = probe.body[0].body.body;
+      const call = calls[0]?.expression;
+      if (
+        calls.length !== 1 ||
+        call?.type !== "CallExpression" ||
+        call.end !== "async function test(){".length + statement.length - 1 ||
+        call.callee.end > "async function test(){".length + callable.length
+      )
+        throw Error(
+          "Wrap the callable in parentheses and enter only arguments.",
+        );
+      return statement;
+    }
     case "Await":
       return "const " + identifier(v.Result) + " = await (" + x() + ");";
     case "Try / catch":
@@ -208,6 +229,7 @@ export function makeStatement(kind, input) {
         url = v.Endpoint.trim();
       if (
         !url ||
+        /[\\\x00-\x1f\x7f]/.test(url) ||
         (/^[a-z][\w+.-]*:/i.test(url) && !/^https:\/\//i.test(url)) ||
         url.startsWith("//")
       )

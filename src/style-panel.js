@@ -263,7 +263,10 @@ export function styleDialog(ctx, initial = {}) {
     ...Array.from(tokens, (t) => "var(" + t + ")"),
   ]);
   const partsPanel = el("div", null, "css-parts");
+  let partError = "";
   function components() {
+    if (partError) error.textContent = "";
+    partError = "";
     const raw = control(value).value,
       parts = numericParts(raw);
     partsPanel.replaceChildren();
@@ -288,9 +291,11 @@ export function styleDialog(ctx, initial = {}) {
     function update() {
       try {
         control(value).value = compoundValue(raw, parts);
-        error.textContent = "";
+        partError = "";
       } catch (e) {
-        error.textContent = e.message;
+        partError = e.message;
+      } finally {
+        error.textContent = partError;
       }
     }
     parts.slice(0, 24).forEach((part, i) => {
@@ -433,6 +438,7 @@ export function styleDialog(ctx, initial = {}) {
   function apply(remove) {
     const opts = settings(),
       v = control(value).value.trim();
+    if (!remove && partError) throw Error(partError);
     if (!remove) check(opts.prop, v);
     if (control(width).validity.badInput || opts.maxWidth === 0)
       throw Error("Enter a breakpoint or leave the field empty.");

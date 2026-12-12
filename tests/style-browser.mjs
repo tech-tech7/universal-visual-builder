@@ -49,6 +49,13 @@ export async function checkStyles(browser, base, root) {
     );
     await edit("CSS property", "padding");
     await field("CSS value").fill("clamp(1px, 2vw, 15px) 1rem");
+    await field("Part 3").fill("-");
+    await click("Apply CSS");
+    assert.equal(await field("Part 3").inputValue(), "-");
+    assert.match(
+      await page.locator(".style-editor .inline-error").innerText(),
+      /number and unit/,
+    );
     await field("Part 3").fill("18");
     await field("Unit 4").selectOption("em");
     assert.equal(

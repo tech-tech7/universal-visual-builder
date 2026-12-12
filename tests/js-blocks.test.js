@@ -126,3 +126,29 @@ test("async requests handle HTTP errors, persist data, and keep imports and expo
     /^export const price = 2;/,
   );
 });
+
+test("one expression field cannot create another binding or change the intended call target", () => {
+  assert.throws(
+    () => makeStatement("Variable", { "Initial value": "1, hidden = 2" }),
+    /expression/,
+  );
+  assert.throws(
+    () => makeStatement("Set value", { Destination: "a, b" }),
+    /expression/,
+  );
+  assert.throws(
+    () => makeStatement("Call", { "Function or method": "ok ? yes : no" }),
+    /parentheses/,
+  );
+  assert.equal(
+    makeStatement("Call", { "Function or method": "(ok ? yes : no)" }),
+    "(ok ? yes : no)();",
+  );
+  assert.throws(
+    () => makeStatement("Return", { Expression: "\n7" }),
+    /line break/,
+  );
+  assert.throws(() =>
+    makeStatement("Request JSON", { Endpoint: "https:\n//example.com" }),
+  );
+});

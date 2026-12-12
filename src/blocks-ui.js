@@ -1,4 +1,4 @@
-import { scriptsOf, inlineEdit } from "./import-site.js";
+import { scriptsOf, inlineEdit, scriptMode } from "./import-site.js";
 import {
   javascriptView,
   resolve,
@@ -226,11 +226,7 @@ export function blocksUI({
   );
   let view;
   try {
-    view = javascriptView(
-      draft[file],
-      file,
-      embedded && embedded.type !== "module" ? "script" : undefined,
-    );
+    view = javascriptView(draft[file], file, scriptMode(scripts, file));
   } catch (e) {
     workspace.append(
       el("p", e.message, "warn"),

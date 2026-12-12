@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   openHTML,
   scriptsOf,
+  scriptMode,
   inlineEdit,
   linkResource,
 } from "../src/import-site.js";
@@ -46,4 +47,23 @@ test("plain HTML and arbitrary web archives retain authored bytes until an expli
   for (const [k, v] of Object.entries(files)) assert.equal(round[k], v);
   assert.equal(round[JS], "");
   assert.equal(round[CSS], "");
+});
+
+test("blocks use each linked or embedded script's declared grammar", () => {
+  const ix = analyze({
+    [HTML]:
+      '<html><body><script type="module" src="app.js"></script><script src="classic.mjs"></script><script type="module">await run();</script><script type="application/javascript">let x;</script></body></html>',
+    [CSS]: "",
+    [JS]: "",
+  });
+  const scripts = scriptsOf(ix);
+  assert.equal(scriptMode(scripts, JS), "module");
+  assert.equal(scriptMode(scripts, "classic.mjs"), "script");
+  assert.equal(scriptMode(scripts, scripts[2].key), "module");
+  assert.equal(scriptMode(scripts, scripts[3].key), "script");
+  assert.equal(scriptMode(scripts, "other.js"), undefined);
+  assert.throws(
+    () => scriptMode([...scripts, { source: JS, type: "" }], JS),
+    /both/,
+  );
 });

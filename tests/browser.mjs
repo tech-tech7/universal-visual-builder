@@ -27,6 +27,7 @@ import { chromium } from "playwright-core";
 import { openArchive } from "../src/project.js";
 const exported = await mkdtemp(join(tmpdir(), "forma-export-"));
 const types = {
+  ".json": "application/json",
   ".js": "text/javascript",
   ".png": "image/png",
   ".mjs": "text/javascript",
@@ -67,7 +68,7 @@ const executablePath =
 let browser;
 try {
   browser = await chromium.launch({ executablePath });
-  await checkImport(browser, base);
+  await checkImport(browser, base, exported);
   await checkApps(browser, base, exported);
   await checkDesign(browser, base);
   await checkLarge(browser, base);
@@ -155,6 +156,15 @@ try {
     await page.locator("#canvas").getAttribute("sandbox"),
     "allow-same-origin",
   );
+  await page
+    .locator('iframe[title="Running application"][aria-busy=false]')
+    .waitFor();
+  assert.notEqual(
+    await preview
+      .locator("#run-counter")
+      .evaluate((n) => n.ownerDocument.readyState),
+    "loading",
+  );
   await preview.locator("#run-counter").click();
   assert.equal(await preview.locator("#text-1").textContent(), "1");
   await page.getByRole("button", { name: "Close dialog" }).click();
@@ -232,7 +242,7 @@ try {
   await checkLegacyRecovery(browser, base);
   await checkQuotaRecovery(chromium, executablePath, base);
   console.log(
-    "PASS · Layer tree, design handles, freehand and Bézier paths, CSS cascade, variants, animation, media insertion, accessibility checks, graph connections, runtime traces, visual functions, shared callers, code round trips, live input, pointer events, draw, inspector, bidirectional edit, workflow, graph, preview, components, autosave, import and standalone ZIP execution, page isolation, reviewed rename, atomic undo, draft recovery, legacy migration, project library, snapshots, concurrent-tab recovery, quota recovery, nested module execution, asset moves and standalone resource resolution.",
+    "PASS · Inline JS round trip, exported HTTP request, quote and task apps, layer tree, design handles, freehand and Bézier paths, CSS cascade, variants, animation, media insertion, accessibility checks, graph connections, runtime traces, visual functions, shared callers, code round trips, live input, pointer events, draw, inspector, bidirectional edit, workflow, graph, preview, components, autosave, import and standalone ZIP execution, page isolation, reviewed rename, atomic undo, draft recovery, legacy migration, project library, snapshots, concurrent-tab recovery, quota recovery, nested module execution, asset moves and standalone resource resolution.",
   );
 } finally {
   await browser?.close();

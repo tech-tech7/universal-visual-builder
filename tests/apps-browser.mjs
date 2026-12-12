@@ -94,6 +94,40 @@ const tasks = {
   },
 };
 
+export function blockControls(page) {
+  const field = (name) => page.getByLabel(name, { exact: true });
+  const click = (name, scope = page) =>
+    scope.getByRole("button", { name, exact: true }).click();
+  async function block(kind, values) {
+    await field("Block kind").selectOption(kind);
+    for (const [name, value] of Object.entries(values)) {
+      const control = page
+        .locator("#inspector")
+        .getByLabel(name, { exact: true });
+      if (await control.evaluate((n) => n.tagName === "SELECT"))
+        await control.selectOption(value);
+      else await control.fill(value);
+    }
+    await click("Review block");
+    await click("Apply block");
+  }
+  async function body(title) {
+    const button = page
+      .locator(".block-title")
+      .filter({ hasText: title })
+      .first();
+    await button.click();
+    await button
+      .locator("../..")
+      .locator(".block-title")
+      .filter({ hasText: "Statements ·" })
+      .first()
+      .click();
+  }
+  const program = () => click("Program", page.locator(".block-tree"));
+  return { block, body, program };
+}
+
 export async function checkApps(browser, base, root) {
   for (const app of [quote, tasks]) {
     const page = await browser.newPage({
@@ -111,33 +145,6 @@ export async function checkApps(browser, base, root) {
       await field("Source editor").press("Control+a");
       await page.keyboard.insertText(code);
     }
-    async function block(kind, values) {
-      await field("Block kind").selectOption(kind);
-      for (const [name, value] of Object.entries(values)) {
-        const control = page
-          .locator("#inspector")
-          .getByLabel(name, { exact: true });
-        if (await control.evaluate((n) => n.tagName === "SELECT"))
-          await control.selectOption(value);
-        else await control.fill(value);
-      }
-      await click("Review block");
-      await click("Apply block");
-    }
-    async function body(title) {
-      const button = page
-        .locator(".block-title")
-        .filter({ hasText: title })
-        .first();
-      await button.click();
-      await button
-        .locator("../..")
-        .locator(".block-title")
-        .filter({ hasText: "Statements ·" })
-        .first()
-        .click();
-    }
-    const program = () => click("Program", page.locator(".block-tree"));
     try {
       await page.goto(base);
       await page.locator("#newProject").click();
@@ -160,7 +167,7 @@ export async function checkApps(browser, base, root) {
       assert.equal(await canvas.locator("#heading").innerText(), app.heading);
       await click("Logic");
       await click("JavaScript blocks");
-      await app.build({ block, body, program });
+      await app.build(blockControls(page));
       await page.locator("#undo").click();
       await page.locator("#redo").click();
       await click("Preview");

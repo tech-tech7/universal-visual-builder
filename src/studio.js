@@ -2373,12 +2373,21 @@ $("fileInput").onchange = runLibrary(async (e) => {
 });
 let previewPage = HTML,
   previewFiles;
+function enablePreview(frame) {
+  if (frame !== previewFrame) return;
+  frame.inert = false;
+  frame.setAttribute("aria-busy", "false");
+}
 function preview(path = pagePath, candidate = files()) {
   const issues = analyze(candidate, path).issues;
   if (issues.length)
     return notify("Repair the source before running this page. " + issues[0]);
   const frame = el("iframe");
   frame.title = "Running application";
+  // An iframe can paint its buttons before deferred scripts attach handlers.
+  frame.inert = true;
+  frame.setAttribute("aria-busy", "true");
+  frame.addEventListener("load", () => enablePreview(frame), { once: true });
   frame.setAttribute("sandbox", "allow-scripts");
   const warnings = [];
   const doc = new DOMParser().parseFromString(
@@ -2393,6 +2402,8 @@ function preview(path = pagePath, candidate = files()) {
     "for(const k of ['log','warn','error']){const f=console[k];console[k]=(...args)=>{parent.postMessage({formaLog:k+' · '+args.map(String).join(' ')},'*');f.apply(console,args)}};window.addEventListener('error',e=>parent.postMessage({formaLog:e.message},'*'));";
   logger.textContent +=
     "globalThis.formaWorkflowTrace=t=>parent.postMessage({formaTrace:[t.instance,t.source,t.event,'→',t.target,t.action,t.iteration+'/'+t.repeat,t.variable?t.scope+' · '+t.variable+' '+t.previous+' → '+t.value:''].filter(Boolean).join(' ')},'*');";
+  logger.textContent +=
+    "document.addEventListener('DOMContentLoaded',()=>parent.postMessage({formaReady:true},'*'),{once:true});";
   doc.head.querySelector("meta[http-equiv]").after(logger);
   const logs = el("div", null, "console");
   logs.id = "console";
@@ -2430,6 +2441,7 @@ $("modal").addEventListener("close", () => {
 });
 window.addEventListener("message", (e) => {
   if (e.source !== previewFrame?.contentWindow || !$("modal").open) return;
+  if (e.data?.formaReady === true) enablePreview(previewFrame);
   if (typeof e.data?.formaPage === "string") {
     const path = resolveFile(previewPage, e.data.formaPage);
     if (

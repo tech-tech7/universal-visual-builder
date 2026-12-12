@@ -70,6 +70,20 @@ export function scriptsOf(ix) {
   visit(ix.root);
   return scripts;
 }
+// Preserve the grammar specified by the active document even for a .js
+// module with no imports. Unlinked files can still use extension inference.
+export function scriptMode(scripts, path) {
+  const modes = new Set(
+    scripts
+      .filter((s) => (s.key ?? s.source) === path)
+      .map((s) => (s.type === "module" ? "module" : "script")),
+  );
+  if (modes.size > 1)
+    throw Error(
+      "This file is linked as both a module and a classic script. Review the script tags in HTML.",
+    );
+  return modes.values().next().value;
+}
 export function inlineEdit(files, ix, script, code) {
   const source = files[ix.page];
   const location = scriptsOf(ix).find((s) => s.key === script.key);

@@ -1,6 +1,9 @@
+import { blockControls } from "./apps-browser.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 import { saved, exportedFiles } from "./storage-browser.mjs";
-export async function checkImport(browser, base) {
+export async function checkImport(browser, base, root) {
   const page = await browser.newPage({
     viewport: { width: 1440, height: 1000 },
   });
@@ -50,6 +53,29 @@ export async function checkImport(browser, base) {
     await click("Close dialog");
     await click("Reveal source");
     assert.match(await page.locator(".cm-content").innerText(), /price = 19/);
+    await click("Logic");
+    await click("JavaScript blocks");
+    await page.getByLabel("Script file").selectOption("index.html#inline-1.js");
+    const { block, body, program } = blockControls(page);
+    await block("Function", {
+      "Function kind": "async function",
+      Name: "loadPrices",
+      Parameters: "",
+    });
+    await body("function loadPrices");
+    await block("Request JSON", { Endpoint: "./prices.json" });
+    await block("Display", { "Element ID": "sale", Expression: "data.price" });
+    await program();
+    await block("Call", { "Function or method": "loadPrices" });
+    const files = await exportedFiles(page);
+    assert.ok(files["index.html"].includes("// Keep me\r\nconst price = 19;"));
+    const dir = join(root, "api");
+    await mkdir(dir);
+    await writeFile(join(dir, "index.html"), files["index.html"]);
+    await writeFile(join(dir, "prices.json"), JSON.stringify({ price: 42 }));
+    await page.goto(base + "/export/api/");
+    await page.getByText("42", { exact: true }).waitFor();
+    assert.equal(await page.locator("#sale").innerText(), "42");
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
