@@ -1381,3 +1381,34 @@ aside {
 .keymarks > .row {
   flex: 1 0 100%;
 }
+
+.point-grip,
+.control-line {
+  position: absolute;
+  transform-origin: 0 0;
+}
+.point-grip {
+  transform: translate(-50%, -50%);
+  padding: 0;
+  background: white;
+  width: 11px;
+  height: 11px;
+  pointer-events: auto;
+  border: 2px solid #7354cb;
+  border-radius: 2px;
+  cursor: move;
+  touch-action: none;
+}
+.point-grip.control {
+  border-radius: 50%;
+  border-color: #3969b7;
+  background: #d2e7ff;
+}
+.point-grip:hover,
+.point-grip:focus-visible {
+  background: #7855dc;
+}
+.control-line {
+  height: 1px;
+  background: #507ace;
+}

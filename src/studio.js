@@ -1,3 +1,4 @@
+import { readPath, pointEdit, vectorOverlay } from "./vector-points.js";
 import { openHTML, linkResource, scriptsOf } from "./import-site.js";
 import previewForms from "./preview-forms.js?raw";
 import { blocksUI } from "./blocks-ui.js";
@@ -195,6 +196,7 @@ const sketch = vectorTool(
 function resetView() {
   blocksState = null;
   responsiveWidth = 0;
+  editingPath = null;
   leftCache = null;
   closedFolders.clear();
   layers.closed.clear();
@@ -503,6 +505,13 @@ function renderCode() {
   editor.open(file, files()[file]);
 }
 function render(editAt) {
+  if (
+    editingPath !== selected ||
+    multiple.size !== 1 ||
+    ix.issues.length ||
+    !unlockable(ix, selected)
+  )
+    editingPath = null;
   const visual = mode === "Design" || mode === "Split",
     code = mode === "Code" || mode === "Split";
   $("center").classList.toggle("split", mode === "Split");
@@ -547,6 +556,7 @@ function render(editAt) {
   status();
 }
 function pickTool(k) {
+  editingPath = null;
   sketch.reset();
   tool = k;
   message = "";
@@ -853,7 +863,7 @@ function layoutPanel() {
     btn("Move into container", moveDialog, "outline"),
   );
 }
-let motionSettings;
+let motionSettings, editingPath;
 function styleContext() {
   const revision = history.revision,
     owner = history,
@@ -1297,6 +1307,42 @@ function renderInspector() {
         ),
       ),
     );
+  if (
+    ["svg", "path"].includes(o.tag) &&
+    !o.definition &&
+    ["Design", "Split"].includes(mode)
+  ) {
+    content.push(
+      btn(
+        editingPath ? "Finish points" : "Edit points",
+        safe(() => {
+          if (!unlockable(ix, o.id)) throw Error("Unlock the vector first.");
+          if (!editingPath) readPath(o);
+          editingPath = editingPath ? null : o.id;
+          multiple = new Set([o.id]);
+          tool = "Select";
+          render();
+        }),
+        "outline",
+        "pen",
+      ),
+    );
+    if (editingPath)
+      content.push(
+        el(
+          "p",
+          "Drag anchors or round curve handles. Arrow keys nudge a point, Shift moves by ten units.",
+          "hint",
+        ),
+      );
+    content.push(
+      row(
+        cssField("SVG stroke", "stroke"),
+        cssField("Stroke width", "stroke-width"),
+      ),
+      cssField("SVG fill", "fill"),
+    );
+  }
   if (content.length) panel.append(section("Content", ...content));
   if (o.attrs["data-instance"]) panel.append(variantControls(styleContext()));
   if (["Design", "Split"].includes(mode)) {
@@ -1799,6 +1845,46 @@ function scheduleHandles() {
       invalidateCanvas($("canvas"));
       paintCanvas();
       scheduleHandles();
+    }
+    if (
+      editingPath &&
+      selected === editingPath &&
+      doc?.getElementById(selected)
+    ) {
+      try {
+        const id = selected,
+          model = readPath(object()),
+          page = pagePath,
+          owner = history;
+        vectorOverlay(
+          overlay,
+          doc,
+          id,
+          model,
+          scale,
+          safe((index, x, y) => {
+            try {
+              if (page !== pagePath || owner !== history || id !== selected)
+                throw Error("The active path changed.");
+              history.checkRevision(base);
+              commit(
+                pointEdit(files(), id, model, index, x, y, page),
+                id,
+                base,
+              );
+            } catch (error) {
+              reset();
+              throw error;
+            }
+          }),
+          reset,
+        );
+        return;
+      } catch (e) {
+        editingPath = null;
+        notify(e.message);
+        renderInspector();
+      }
     }
     handles({
       doc,
