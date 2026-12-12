@@ -1,5 +1,14 @@
 # Changelog
 
+## Canvas, style and interaction tools
+
+- Added freehand and Bézier SVG drawing, resize and rotation handles, direct text editing, sibling guides, multi-object dragging and arrangement. Added layer search, collapse, drag reordering, nesting, movement locks and visibility.
+- Added row and column auto-layout, grid and flex controls, size constraints and breakpoint status. Added scoped stylesheet editing with class assignments, custom properties, pseudo-states, computed values and matching declaration inspection.
+- Added shared component variants and a CSS animation timeline with key editing, timing, scrubbing, replay and pause.
+- Added visual event and action connections, bounded conditional loops, division, remainder and runtime traces. Preserved explicit migration for known generated runtimes.
+- Added media insertion, more HTML elements, tool and file search and source-linked accessibility checks. Reviewed renames now include local stylesheet dependencies and component selectors.
+- Preserved unchanged canvas nodes and layer rows during common edits. Reused validated analysis in the inspector and indexed dependency traversal. Added benchmark fixtures plus browser and standalone regression scenarios.
+
 ## Visual functions and synchronized editing
 
 - Added shape-to-button conversion, contextual event and target suggestions, reusable functions with ordered steps, workflow editing and removal, and sandbox testing before saving.
