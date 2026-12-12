@@ -1,3 +1,4 @@
+import { checkStyles } from "./style-browser.mjs";
 import { checkDesign } from "./design-browser.mjs";
 import {
   checkInteractions,
@@ -62,6 +63,7 @@ const executablePath =
 let browser;
 try {
   browser = await chromium.launch({ executablePath });
+  await checkStyles(browser, base, exported);
   await checkDesign(browser, base);
   await checkInstanceCounters(browser, base, exported);
   const interactions = await checkInteractions(browser, base, exported);

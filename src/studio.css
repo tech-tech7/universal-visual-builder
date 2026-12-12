@@ -1047,3 +1047,74 @@ aside {
     height: 17px;
   }
 }
+
+.style-editor {
+  width: min(540px, 78vw);
+}
+.style-editor .row {
+  align-items: center;
+  margin: 0;
+}
+.style-editor .field {
+  margin: 5px 0;
+}
+.style-editor .mono,
+.rule-match,
+.cascade {
+  overflow-wrap: anywhere;
+}
+.rule-match {
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+  font:
+    12px/1.45 ui-monospace,
+    monospace;
+}
+.rule-match small {
+  display: block;
+  color: var(--muted);
+}
+.cascade {
+  padding: 12px;
+  background: #f7f6fb;
+  border-radius: 8px;
+  margin-top: 10px;
+  max-height: 24vh;
+  overflow: auto;
+  display: grid;
+  gap: 6px;
+}
+.inline-error:not(:empty) {
+  padding: 8px;
+  background: #fff2db;
+  color: #774c0d;
+  border-radius: 4px;
+}
+.inline-error:empty {
+  display: none;
+}
+.motion {
+  padding: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.motion summary {
+  color: var(--violet);
+  font-weight: 600;
+  cursor: pointer;
+}
+.motion input[type="range"] {
+  padding: 0;
+  accent-color: var(--violet);
+}
+.keymarks {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.keymarks button {
+  font:
+    11px ui-monospace,
+    monospace;
+  padding: 4px 7px;
+  color: var(--violet);
+}

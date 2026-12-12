@@ -224,14 +224,14 @@ export function declarations(rule, props) {
     else rule.append({ prop, value: String(value) });
   }
 }
-export function writeSheet(files, sheet) {
+export function writeSheet(files, sheet, path = CSS) {
   const result = sheet.toString();
   const css =
-    files[CSS].startsWith("\uFEFF") && !result.startsWith("\uFEFF")
+    files[path].startsWith("\uFEFF") && !result.startsWith("\uFEFF")
       ? "\uFEFF" + result
       : result;
   postcss.parse(css, { from: undefined });
-  return { ...files, [CSS]: css };
+  return { ...files, [path]: css };
 }
 export function setManyStyles(files, changes, page = HTML) {
   const ix = editable(files, page);

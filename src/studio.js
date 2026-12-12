@@ -1,3 +1,4 @@
+import { styleDialog, animationPanel, variantControls } from "./style-panel.js";
 import "./studio.css";
 import { handles, moveDelta, moveGuides, vectorTool } from "./canvas-tools.js";
 import {
@@ -513,12 +514,12 @@ function render(editAt) {
       ),
     ),
   );
+  if (visual) sizeBoard();
   renderLeft();
   if (mode !== "Logic") renderInspector();
   renderDock();
   if (code) renderCode();
   if (visual) {
-    sizeBoard();
     paintCanvas();
     wireCanvas();
   }
@@ -667,18 +668,114 @@ function renderLeft() {
       }),
     );
 }
-function cssField(label, prop, fallback = "") {
-  const rules = ix.styles.get(selected) || [],
-    value =
-      rules
-        .at(-1)
-        ?.nodes?.filter((n) => n.prop === prop)
-        .at(-1)?.value ?? fallback;
-  return input(
-    label,
-    value,
-    safe((v) => commit(setStyles(files(), selected, { [prop]: v }, pagePath))),
+function cssField(label, prop, fallback = "", options) {
+  const value =
+    ix.styles
+      .get(selected)
+      ?.at(-1)
+      ?.nodes?.filter((n) => n.prop === prop)
+      .at(-1)?.value ?? fallback;
+  const update = safe((v) => {
+    if (v.trim() && !globalThis.CSS.supports(prop, v))
+      throw Error("Invalid " + prop + " value. Check CSS syntax and units.");
+    commit(
+      setStyles(files(), selected, { [prop]: v.trim() || null }, pagePath),
+    );
+  });
+  if (options)
+    return select(
+      label,
+      [
+        ["", "Default"],
+        ...choices([...new Set([...options, ...(value ? [value] : [])])]),
+      ],
+      value,
+      update,
+    );
+  return input(label, value, update);
+}
+function layoutPanel() {
+  const choose = (label, prop, options) =>
+    cssField(label, prop, "", options.split(" "));
+  const align = "start center end stretch baseline flex-start flex-end";
+  const content =
+    "start center end space-between space-around space-evenly stretch flex-start flex-end";
+  return section(
+    "Layout",
+    row(
+      choose(
+        "Display",
+        "display",
+        "block flex grid inline-block inline-flex inline-grid none",
+      ),
+      choose("Position", "position", "static relative absolute fixed sticky"),
+    ),
+    row(
+      choose(
+        "Direction",
+        "flex-direction",
+        "row column row-reverse column-reverse",
+      ),
+      choose("Wrap", "flex-wrap", "nowrap wrap wrap-reverse"),
+    ),
+    row(
+      choose("Alignment", "align-items", align),
+      choose("Distribute", "justify-content", content),
+    ),
+    row(cssField("Gap", "gap"), cssField("Margin", "margin")),
+    cssField("Grid columns", "grid-template-columns"),
+    cssField("Grid rows", "grid-template-rows"),
+    row(
+      choose("Auto flow", "grid-auto-flow", "row column dense"),
+      choose("Justify items", "justify-items", align),
+    ),
+    row(
+      cssField("Grid column", "grid-column"),
+      cssField("Grid row", "grid-row"),
+    ),
+    row(
+      cssField("Flex basis", "flex-basis"),
+      cssField("Grow", "flex-grow"),
+      cssField("Shrink", "flex-shrink"),
+    ),
+    row(
+      choose("Align self", "align-self", "auto " + align),
+      choose("Align content", "align-content", content),
+    ),
+    row(cssField("Min width", "min-width"), cssField("Max width", "max-width")),
+    row(
+      cssField("Min height", "min-height"),
+      cssField("Max height", "max-height"),
+    ),
+    row(
+      cssField("Aspect ratio", "aspect-ratio"),
+      choose("Overflow", "overflow", "visible hidden clip scroll auto"),
+    ),
+    btn("Move into container", moveDialog, "outline"),
   );
+}
+let motionSettings;
+function styleContext() {
+  const revision = history.revision,
+    owner = history,
+    o = object();
+  return {
+    files: files(),
+    ix,
+    o,
+    doc: $("canvas").contentDocument,
+    save: (next) => {
+      if (owner !== history || pagePath !== o.page || selected !== o.id)
+        throw Error("Reopen the current selection.");
+      commit(next, o.id, revision);
+    },
+    reveal: showSource,
+    reopen: openStyles,
+  };
+}
+function openStyles(settings) {
+  if (!["Design", "Split"].includes(mode)) setMode("Split");
+  styleDialog(styleContext(), settings);
 }
 function toggle(label, on, fn) {
   const b = btn((on ? "✓  " : "") + label, fn, on ? "active" : "");
@@ -892,6 +989,14 @@ function renderInspector() {
       ),
     );
   toolbar.after(shortcuts);
+  shortcuts.append(
+    btn(
+      "Style editor",
+      safe(() => openStyles()),
+      "primary",
+      "settings",
+    ),
+  );
   if (mode !== "Logic") {
     const links = el("div", null, "stack");
     if (canMakeButton(o))
@@ -1016,7 +1121,38 @@ function renderInspector() {
         ),
       ),
     );
+  if (o.tag === "img")
+    content.push(
+      input(
+        "Alternative text",
+        o.attrs.alt,
+        safe((v) => commit(attribute(files(), selected, "alt", v, pagePath))),
+      ),
+    );
+  if (["input", "select", "textarea", "button", "a"].includes(o.tag))
+    content.push(
+      input(
+        "Accessible label",
+        o.attrs["aria-label"],
+        safe((v) =>
+          commit(attribute(files(), selected, "aria-label", v, pagePath)),
+        ),
+      ),
+    );
   if (content.length) panel.append(section("Content", ...content));
+  if (o.attrs["data-instance"]) panel.append(variantControls(styleContext()));
+  if (["Design", "Split"].includes(mode)) {
+    const key = o.key || pagePath + "#" + o.id;
+    panel.append(
+      animationPanel(
+        styleContext(),
+        motionSettings?.key === key ? motionSettings : null,
+        (settings) => {
+          motionSettings = settings ? { ...settings, key } : null;
+        },
+      ),
+    );
+  }
   panel.append(
     section(
       "Transform",
@@ -1033,28 +1169,29 @@ function renderInspector() {
       row(cssField("Text color", "color"), cssField("Radius", "border-radius")),
       cssField("Border", "border"),
       cssField("Shadow", "box-shadow"),
+      cssField("Transition", "transition"),
       row(cssField("Font size", "font-size"), cssField("Padding", "padding")),
     ),
-    section(
-      "Layout",
-      select(
-        "Display",
-        choices(["block", "flex", "grid", "inline-block"]),
-        ix.styles
-          .get(selected)
-          ?.at(-1)
-          ?.nodes?.find((n) => n.prop === "display")?.value || "block",
-        safe((v) =>
-          commit(setStyles(files(), selected, { display: v }, pagePath)),
-        ),
-      ),
-      cssField("Grid columns", "grid-template-columns"),
-      row(cssField("Gap", "gap"), cssField("Alignment", "align-items")),
-      btn("Move into container", moveDialog, "outline"),
-    ),
+    layoutPanel(),
     section(
       "Responsive",
       btn("Breakpoint override", breakpointDialog, "outline"),
+      ...ix.sheet.nodes
+        .filter((n) => n.type === "atrule" && n.name === "media")
+        .map((n) => {
+          const width = Number(n.params.match(/^\(max-width: (\d+)px\)$/)?.[1]);
+          const view = $("canvas").contentWindow;
+          const match = view?.matchMedia(n.params).matches;
+          return btn(
+            (!$("stage").hidden ? (match ? "Active · " : "Inactive · ") : "") +
+              n.params,
+            () =>
+              width >= 200 && width <= 4000
+                ? setViewport(width)
+                : showSource(CSS, n.source.start.offset, n.source.end.offset),
+            "list-item",
+          );
+        }),
       btn("Edit attributes", attributeDialog, "outline"),
     ),
     section(

@@ -33,7 +33,22 @@ export function paint(frame, ix, files, selected, page = HTML) {
     sources.some(([path, source]) => painting.sources.get(path) !== source)
   ) {
     paintings.delete(frame);
-    const warnings = projectCanvas(frame, ix, files, page);
+    // A style-only update can keep the live body, selection and DOM pointers.
+    // Shadow roots contain cloned styles and require a fresh projection.
+    const reuseBody =
+      painting?.doc === doc &&
+      painting.page === page &&
+      painting.body === ix.body &&
+      !ix.templates?.size &&
+      !painting.warnings.length &&
+      sources.length === painting.sources.size &&
+      sources.every(
+        ([path, source]) =>
+          painting.sources.has(path) &&
+          (path.toLowerCase().endsWith(".css") ||
+            painting.sources.get(path) === source),
+      );
+    const warnings = projectCanvas(frame, ix, files, page, reuseBody);
     const outline = doc.createElement("style");
     doc.head.append(outline);
     painting = {
@@ -53,10 +68,10 @@ export function paint(frame, ix, files, selected, page = HTML) {
     : "";
   return painting.warnings;
 }
-function projectCanvas(frame, ix, files, page) {
+function projectCanvas(frame, ix, files, page, reuseBody) {
   const doc = frame.contentDocument;
   if (!doc?.body) return;
-  doc.body.replaceChildren();
+  if (!reuseBody) doc.body.replaceChildren();
   doc.head.querySelectorAll("style").forEach((s) => s.remove());
   const res = resources(files),
     styles = [];
@@ -65,7 +80,8 @@ function projectCanvas(frame, ix, files, page) {
     const attrs = Object.fromEntries(
       (n.attrs || []).map((a) => [a.name, a.value]),
     );
-    let source;
+    let source,
+      sourceFile = page;
     if (n.tagName === "style" && (!attrs.type || attrs.type === "text/css"))
       source = res.css(
         page,
@@ -80,10 +96,14 @@ function projectCanvas(frame, ix, files, page) {
       const path = res.local(page, attrs.href, (p) =>
         p.toLowerCase().endsWith(".css"),
       );
-      if (path) source = res.stylesheet(path);
+      if (path) {
+        sourceFile = path;
+        source = res.stylesheet(path);
+      }
     }
     if (source !== undefined && !Object.hasOwn(attrs, "disabled")) {
       const style = doc.createElement("style");
+      style.dataset.sourceFile = sourceFile;
       style.textContent = source;
       if (attrs.media) style.media = attrs.media;
       doc.head.append(style);
@@ -165,7 +185,8 @@ function projectCanvas(frame, ix, files, page) {
       }
     }
   }
-  for (const n of ix.body?.childNodes || []) project(n, doc.body);
+  if (!reuseBody)
+    for (const n of ix.body?.childNodes || []) project(n, doc.body);
   return [...res.warnings];
 }
 export const designDocument =

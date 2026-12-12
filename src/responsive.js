@@ -13,10 +13,15 @@ export function breakpointStyle(files, id, width, prop, value, page = HTML) {
   if (!ix.objects.has(id) || !/^[-_a-zA-Z][\w-]*$/.test(id))
     throw Error("Choose an object with a simple CSS ID.");
   requireSinglePage(ix, id, CSS);
+  const media = breakpointGroup(ix.sheet, width);
+  declarations(styleRule(media, "#" + id), { [prop]: value });
+  return writeSheet(files, ix.sheet);
+}
+export function breakpointGroup(sheet, width) {
   if (!Number.isSafeInteger(width) || width < 200 || width > 4000)
     throw Error("Use a breakpoint between 200 and 4000 pixels.");
   const params = "(max-width: " + width + "px)";
-  const groups = ix.sheet.nodes.filter(
+  const groups = sheet.nodes.filter(
     (n) => n.type === "atrule" && n.name === "media" && n.params === params,
   );
   if (groups.length > 1)
@@ -24,8 +29,7 @@ export function breakpointStyle(files, id, width, prop, value, page = HTML) {
   let media = groups[0];
   if (!media) {
     media = postcss.atRule({ name: "media", params });
-    ix.sheet.append(media);
+    sheet.append(media);
   }
-  declarations(styleRule(media, "#" + id), { [prop]: value });
-  return writeSheet(files, ix.sheet);
+  return media;
 }
