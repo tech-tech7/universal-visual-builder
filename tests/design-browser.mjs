@@ -46,6 +46,13 @@ export async function checkDesign(browser, base) {
     await page.locator("#undo").click();
     await draw("Button", 350, 200);
     await draw("Text", 550, 270);
+    await canvas.locator("#text-1").dblclick();
+    await field("Edit canvas text").fill("Design <&> code");
+    await field("Edit canvas text").press("Enter");
+    assert.equal(
+      await canvas.locator("#text-1").textContent(),
+      "Design <&> code",
+    );
     await tool("Freehand");
     const board = await page.locator("#canvas").boundingBox();
     const k = board.width / 960;
@@ -75,6 +82,21 @@ export async function checkDesign(browser, base) {
       await rectangle.evaluate((e) => e.offsetTop),
       await canvas.locator("#button-1").evaluate((e) => e.offsetTop),
     );
+    const buttonNode = canvas.locator("#button-1");
+    const start = await rectangle.evaluate((n) => n.offsetLeft);
+    const buttonStart = await buttonNode.evaluate((n) => n.offsetLeft);
+    const area = await rectangle.boundingBox();
+    await drag(area.x + 15, area.y + 15, 30, 30);
+    const distance = (await rectangle.evaluate((n) => n.offsetLeft)) - start;
+    assert.ok(distance > 10);
+    assert.equal(
+      (await buttonNode.evaluate((n) => n.offsetLeft)) - buttonStart,
+      distance,
+    );
+    await page.locator("#undo").click();
+    assert.equal(await rectangle.evaluate((n) => n.offsetLeft), start);
+    assert.equal(await buttonNode.evaluate((n) => n.offsetLeft), buttonStart);
+    assert.equal(await layer.locator(".layer.chosen").count(), 2);
     await click("Group selected");
     await canvas.locator("#group-1 #button-1").waitFor();
     await click("Collapse group-1");

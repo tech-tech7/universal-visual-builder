@@ -1,7 +1,13 @@
 import { assetLibrary, showAudit, find } from "./navigator.js";
 import { styleDialog, animationPanel, variantControls } from "./style-panel.js";
 import "./studio.css";
-import { handles, moveDelta, moveGuides, vectorTool } from "./canvas-tools.js";
+import {
+  handles,
+  moveDelta,
+  moveGuides,
+  vectorTool,
+  editOnCanvas,
+} from "./canvas-tools.js";
 import {
   layerPanel,
   shiftLayer,
@@ -264,7 +270,7 @@ function commit(next, id = selected, base = history.revision) {
   refresh(false);
 }
 function updateIndex() {
-  ix = analyze(files(), pagePath);
+  ix = history.inspect(pagePath);
   const sources = designSources(history.current, pagePath);
   const index = sources === files() ? ix : analyze(sources, pagePath);
   design = { index, files: sources };
@@ -1576,7 +1582,7 @@ function renameDialog() {
           list,
           el(
             "p",
-            "Review custom scripts, attribute selectors, embedded styles and external links separately. The listed source ranges will change together.",
+            "Review custom scripts, embedded styles, external links and dynamic selectors separately. The listed source ranges will change together.",
             "hint",
           ),
           btn(
@@ -1741,8 +1747,8 @@ function wireCanvas() {
         files(),
         k,
         {
-          x: quant(e.clientX),
-          y: quant(e.clientY),
+          x: quant(e.clientX + doc.defaultView.scrollX),
+          y: quant(e.clientY + doc.defaultView.scrollY),
         },
         undefined,
         pagePath,
@@ -1750,7 +1756,33 @@ function wireCanvas() {
       commit(r.files, r.id);
     }
   });
+  doc.ondblclick = safe((e) => {
+    if (tool !== "Select" || ix.issues.length) return;
+    // Pointer capture retargets the click to the document element.
+    const node = doc.elementFromPoint(e.clientX, e.clientY)?.closest("[id]");
+    if (!node || !unlockable(ix, node.id)) return;
+    const owner = history,
+      base = history.revision,
+      page = pagePath,
+      id = node.id;
+    editOnCanvas(
+      $("boardBox"),
+      node,
+      ix.objects.get(id),
+      scale,
+      safe((value) => {
+        if (owner !== history || pagePath !== page)
+          throw Error("The project changed during text editing.");
+        commit(changeText(files(), id, value, page), id, base);
+      }),
+    );
+  });
   doc.onpointerdown = (e) => {
+    const editing = $("boardBox").querySelector(".canvas-text");
+    if (editing) {
+      editing.blur();
+      return;
+    }
     if (e.button !== 0) return;
     e.preventDefault();
     const hit = e.target.closest?.("[id]"),
@@ -1780,7 +1812,20 @@ function wireCanvas() {
         return;
       }
       const style = doc.defaultView.getComputedStyle(hit);
+      let moving;
+      if (!e.shiftKey && !e.altKey && multiple.has(id) && multiple.size > 1) {
+        try {
+          moving = selectionBoxes().map((box) => ({
+            ...box,
+            node: doc.getElementById(box.id),
+          }));
+        } catch (error) {
+          notify(error.message);
+          return;
+        }
+      }
       drag = {
+        moving,
         kind: "move",
         id,
         startX: e.clientX,
@@ -1789,7 +1834,7 @@ function wireCanvas() {
         y: parseFloat(style.top) || 0,
         w: boxOf(hit).w,
         h: boxOf(hit).h,
-        guides: moveGuides(hit, doc),
+        guides: moveGuides(hit, doc, moving ? multiple : null),
         resize: e.altKey,
         locked: !unlockable(ix, id),
         hit,
@@ -1819,21 +1864,26 @@ function wireCanvas() {
       Object.assign(d.ghost.style, {
         pointerEvents: "none",
         position: "absolute",
-        left: Math.min(e.clientX, d.startX) + "px",
-        top: Math.min(e.clientY, d.startY) + "px",
+        left: Math.min(e.clientX, d.startX) + doc.defaultView.scrollX + "px",
+        top: Math.min(e.clientY, d.startY) + doc.defaultView.scrollY + "px",
         width: Math.abs(dx) + "px",
         height: Math.abs(dy) + "px",
         border: "1px solid #7354cb",
         background: "#7856cf24",
       });
     } else if (!d.locked) {
+      if (!d.preview && Math.abs(dx) + Math.abs(dy) < 4) return;
+      d.preview = true;
       invalidateCanvas($("canvas"));
       if (d.resize) {
         d.hit.style.width = Math.max(8, d.w + dx) + "px";
         d.hit.style.height = Math.max(8, d.h + dy) + "px";
       } else {
         const delta = moveDelta(d, dx, dy, snap && !e.ctrlKey, overlay, scale);
-        d.hit.style.translate = px(delta.x) + " " + px(delta.y);
+        const translate = px(delta.x) + " " + px(delta.y);
+        if (d.moving)
+          for (const b of d.moving) b.node.style.translate = translate;
+        else d.hit.style.translate = translate;
       }
     }
   };
@@ -1854,8 +1904,8 @@ function wireCanvas() {
         throw Error("The active page changed during the gesture.");
       if (d.kind === "draw") {
         const box = {
-          x: quant(Math.min(e.clientX, d.startX)),
-          y: quant(Math.min(e.clientY, d.startY)),
+          x: quant(Math.min(e.clientX, d.startX) + doc.defaultView.scrollX),
+          y: quant(Math.min(e.clientY, d.startY) + doc.defaultView.scrollY),
         };
         if (Math.abs(dx) + Math.abs(dy) > 8) {
           box.w = Math.max(4, quant(Math.abs(dx)));
@@ -1869,6 +1919,14 @@ function wireCanvas() {
         pick(d.id, d.extend);
       else {
         const delta = moveDelta(d, dx, dy, snap && !e.ctrlKey, overlay, scale);
+        if (d.moving) {
+          const changes = d.moving.map((b) => [
+            b.id,
+            { left: px(b.x + delta.x), top: px(b.y + delta.y) },
+          ]);
+          commit(setManyStyles(files(), changes, pagePath));
+          return;
+        }
         const style = d.resize
           ? {
               width: Math.max(8, quant(d.w + dx)) + "px",

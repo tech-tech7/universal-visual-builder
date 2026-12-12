@@ -2,7 +2,7 @@ import { boxOf, px, resizeBox, snapAxis, pathData, round } from "./geometry.js";
 import { unlockable } from "./layers.js";
 import { el, btn } from "./ui.js";
 
-export function moveGuides(element, doc) {
+export function moveGuides(element, doc, ignore) {
   const x = [
       0,
       doc.documentElement.clientWidth / 2,
@@ -10,7 +10,12 @@ export function moveGuides(element, doc) {
     ],
     y = [0];
   for (const other of element.parentElement.children) {
-    if (other === element || !other.id || !other.getClientRects().length)
+    if (
+      other === element ||
+      !other.id ||
+      ignore?.has(other.id) ||
+      !other.getClientRects().length
+    )
       continue;
     const r = other.getBoundingClientRect();
     x.push(r.left, r.left + r.width / 2, r.right);
@@ -231,4 +236,67 @@ export function vectorTool(host, finish) {
       svg.style.height = px(h * scale);
     },
   };
+}
+
+// Keep content editing outside the sandbox projection. Only the accepted text
+// goes through the same escaped leaf edit used by the inspector.
+export function editOnCanvas(host, node, o, scale, save) {
+  if (
+    !o?.loc.endTag ||
+    o.attrs["data-instance"] ||
+    ![
+      "h1",
+      "h2",
+      "h3",
+      "h4",
+      "h5",
+      "h6",
+      "button",
+      "p",
+      "span",
+      "label",
+      "a",
+      "div",
+      "strong",
+      "em",
+      "li",
+      "textarea",
+    ].includes(o.tag) ||
+    o.node.childNodes.some((n) => n.nodeName !== "#text")
+  )
+    return;
+  const editor = el("textarea", null, "canvas-text");
+  const rect = node.getBoundingClientRect(),
+    style = node.ownerDocument.defaultView.getComputedStyle(node);
+  const original = o.node.childNodes.map((n) => n.value).join("");
+  editor.setAttribute("aria-label", "Edit canvas text");
+  editor.title =
+    "Enter to apply · Shift+Enter for a new line · Escape to cancel";
+  editor.value = original;
+  const w = Math.min(Math.max(148, rect.width * scale), host.clientWidth);
+  Object.assign(editor.style, {
+    width: px(w),
+    height: px(Math.max(48, rect.height * scale + 12)),
+    left: px(Math.min(Math.max(0, rect.left * scale), host.clientWidth - w)),
+    top: px(Math.max(0, rect.top * scale)),
+    fontFamily: style.fontFamily,
+    fontSize: px(Math.max(14, parseFloat(style.fontSize) * scale)),
+    fontWeight: style.fontWeight,
+  });
+  function finish(apply) {
+    editor.onblur = null;
+    editor.remove();
+    if (apply && editor.value !== original) save(editor.value);
+  }
+  editor.onkeydown = (e) => {
+    if (e.isComposing || e.shiftKey || !["Escape", "Enter"].includes(e.key))
+      return;
+    e.preventDefault();
+    e.stopPropagation();
+    finish(e.key === "Enter");
+  };
+  editor.onblur = () => finish(true);
+  host.append(editor);
+  editor.focus();
+  editor.select();
 }

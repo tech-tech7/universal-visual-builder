@@ -1255,3 +1255,16 @@ aside {
     font-size: 10px;
   }
 }
+
+.canvas-text {
+  position: absolute;
+  z-index: 5;
+  resize: both;
+  min-height: 42px;
+  background: white;
+  border: 2px solid var(--violet);
+  border-radius: 5px;
+  box-shadow: 0 4px 20px #37255024;
+  padding: 6px;
+  outline: 0;
+}
