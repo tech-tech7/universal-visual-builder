@@ -19,6 +19,7 @@ import {
   simpleName,
   pseudoStates,
   variantStyle,
+  variantSelector,
   timeline,
   keyframe,
 } from "./style-tools.js";
@@ -235,7 +236,8 @@ export function styleDialog(ctx, initial = {}) {
     path: control(sheet).value,
     scope: control(scope).value,
     state: control(state).value,
-    maxWidth: control(width).valueAsNumber,
+    maxWidth:
+      control(width).value === "" ? undefined : control(width).valueAsNumber,
     prop: control(prop).value.trim(),
   });
   function read() {
@@ -384,6 +386,23 @@ export function variantControls({ files, ix, o, save }) {
   const value = field("Variant value", "");
   const error = el("p", null, "inline-error");
   const current = () => control(name).value.trim();
+  function read() {
+    control(value).value = "";
+    if (!simpleName(current())) return;
+    const selector = variantSelector(ix, o, current());
+    const matches = ix.sheet.nodes.filter(
+      (n) => n.type === "rule" && n.selector === selector,
+    );
+    control(value).value =
+      matches
+        .at(-1)
+        ?.nodes.filter(
+          (n) => n.type === "decl" && n.prop === control(prop).value,
+        )
+        .at(-1)?.value || "";
+  }
+  control(prop).onchange = control(name).onchange = attempt(error, read);
+  attempt(error, read)();
   return section(
     "Component · " + o.attrs["data-instance"],
     name,

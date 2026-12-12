@@ -11,7 +11,8 @@ import {
 } from "./source.js";
 import { breakpointGroup } from "./responsive.js";
 
-export const simpleName = (name) => /^[-_a-zA-Z][\w-]*$/.test(name);
+export const simpleName = (name) =>
+  typeof name === "string" && /^-?(?:[_a-zA-Z]|-)[\w-]*$/.test(name);
 export const classList = (o) =>
   (o.attrs.class || "").split(/\s+/).filter(Boolean);
 export const pseudoStates = [
@@ -45,7 +46,7 @@ export function editStyle(files, id, options, page = HTML) {
     throw Error("Choose a class on the object.");
   const sheet =
     path === CSS ? ix.sheet : postcss.parse(files[path], { from: undefined });
-  const group = maxWidth ? breakpointGroup(sheet, maxWidth) : sheet;
+  const group = maxWidth == null ? sheet : breakpointGroup(sheet, maxWidth);
   const rule = styleRule(group, scope + state);
   declarations(rule, { [prop]: value });
   if (!rule.nodes.length) rule.remove();
@@ -109,6 +110,19 @@ export function timeline(ix, id) {
   );
   if (groups.length > 1 || (groups.length && !properties.has("animation-name")))
     throw Error("The keyframe name is already in use. Review it in CSS.");
+  if (
+    properties.has("animation-name") &&
+    (!groups.length ||
+      !/^([0-9]+(?:\.[0-9]+)?|\.\d+)ms$/.test(
+        properties.get("animation-duration"),
+      ) ||
+      !["infinite", "1"].includes(
+        properties.get("animation-iteration-count"),
+      ) ||
+      properties.get("animation-fill-mode") !== "both" ||
+      !properties.has("animation-timing-function"))
+  )
+    throw Error("Custom timing or missing keyframes. Continue in CSS.");
   const frames = new Map();
   if (groups.length) {
     ix.sheet.walkDecls(/^animation(-name)?$/, (n) => {
@@ -121,6 +135,7 @@ export function timeline(ix, id) {
     if (
       node.type !== "rule" ||
       !/^\d+%$/.test(node.selector) ||
+      parseInt(node.selector) > 100 ||
       frames.has(parseInt(node.selector))
     )
       throw Error("Edit custom keyframe selectors in CSS.");
@@ -134,7 +149,8 @@ export function keyframe(files, id, settings, page = HTML) {
     !Number.isInteger(at) ||
     at < 0 ||
     at > 100 ||
-    !(duration > 0 && duration <= 600000)
+    !Number.isFinite(duration) ||
+    !(duration >= 1 && duration <= 600000)
   )
     throw Error("Use a 0–100% key and duration from 1 to 600000 ms.");
   const ix = editable(files, page);
@@ -163,7 +179,13 @@ export function keyframe(files, id, settings, page = HTML) {
     "animation-iteration-count": repeat ? "infinite" : "1",
     "animation-fill-mode": "both",
   };
-  if (!frames.size && !keyframes.nodes.length) {
+  if (
+    ![...frames.values()].some((f) => f.nodes.some((n) => n.type === "decl"))
+  ) {
+    if (keyframes.nodes.length)
+      throw Error(
+        "The last key includes custom comments. Edit it directly in CSS.",
+      );
     keyframes.remove();
     for (const prop of Object.keys(props)) props[prop] = null;
   }

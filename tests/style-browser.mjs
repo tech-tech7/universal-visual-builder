@@ -69,6 +69,7 @@ export async function checkStyles(browser, base, root) {
     );
     await field("Variant name").fill("accent");
     await click("Use variant");
+    assert.equal(await field("Variant value").inputValue(), "var(--brand)");
     await field("Variant value").fill("plum");
     await click("Save shared variant");
     await edit("Instance text override", "Second");

@@ -121,3 +121,32 @@ test("read-only validation view never shares a writable tree with style transact
   assert.ok(h.inspect().issues.length);
   assert.throws(() => h.editFiles(h.revision, p.files, HTML), /CSS/);
 });
+
+test("unsupported source timing and empty breakpoint values never become silent rewrites", () => {
+  const p = fixture();
+  const settings = {
+    at: 0,
+    prop: "opacity",
+    value: "0",
+    duration: 500,
+    easing: "linear",
+    repeat: false,
+  };
+  const files = keyframe(p.files, id, settings);
+  files[CSS] = files[CSS].replace(
+    "animation-duration: 500ms",
+    "animation-duration: 2s",
+  );
+  assert.throws(() => keyframe(files, id, { ...settings, at: 50 }), /timing/);
+  assert.throws(
+    () =>
+      editStyle(files, id, {
+        prop: "color",
+        value: "red",
+        scope: "#" + id,
+        maxWidth: 0,
+      }),
+    /breakpoint/,
+  );
+  assert.match(files[CSS], /animation-duration: 2s/);
+});
