@@ -1,5 +1,14 @@
 # Changelog
 
+## Source-backed JavaScript blocks and precise visual edits
+
+- Added an Acorn tree and reviewed range edits for classic scripts, ES modules and inline JavaScript. Added expression tools, declarations, functions, parameters, collections, branching, loops, events, DOM updates, async requests, error handling and local JSON storage.
+- Added single-file HTML import and support for ZIP sites with different stylesheet and script names. Preserved authored links and made linking companion files optional.
+- Added numeric and unit controls inside compound CSS, specificity and inheritance hints, scoped responsive inspector edits and per-property keyframe moves. Multiline values retain their line endings when adjusting individual numbers.
+- Added direct SVG point and tangent editing plus shared text defaults and resettable instance overrides through named slots. Existing projects keep their original runtime and storage format.
+- Retained unrelated canvas nodes during supported leaf edits and refreshed component styles in place. Delayed preview interaction until document readiness and enabled local form handlers while preserving the sandbox.
+- Added downloadable quote and task applications, verified real HTTP requests on an independent export and extended browser coverage for invalid input, undo, persistence and source round trips.
+
 ## Canvas, style and interaction tools
 
 - Added freehand and Bézier SVG drawing, resize and rotation handles, direct text editing, sibling guides, multi-object dragging and arrangement. Added layer search, collapse, drag reordering, nesting, movement locks and visibility.
