@@ -146,3 +146,33 @@ test("renames preserve the selected key and invert cleanly beyond the document c
     assert.deepEqual(files, p.files);
   }
 });
+
+test("linked styles and variant selectors participate in reviewed rename without touching unrelated files", () => {
+  const { files } = fixture();
+  files["styles.css"] = '@import "./theme/sub.css";\n' + files["styles.css"];
+  files["theme/sub.css"] =
+    '@import "../styles.css"; /* #count */ #count:hover { color: #abc; }';
+  files["theme/unlinked.css"] = files["theme/sub.css"];
+  const next = planRename(files, "index.html", "count", "tally").files;
+  assert.equal(
+    next["theme/sub.css"],
+    files["theme/sub.css"].replace("#count:hover", "#tally:hover"),
+  );
+  assert.equal(next["theme/unlinked.css"], files["theme/unlinked.css"]);
+  const p = createProject("Variants", "Website", "");
+  p.files["index.html"] = p.files["index.html"].replace(
+    "<body>",
+    '<body><template id="card"><p id="title">Hi</p></template><div id="first" data-instance="card"></div>',
+  );
+  p.files["styles.css"] +=
+    ':host([data-instance="card"][data-variant="card"]) #title{background:blue}';
+  const result = planRename(p.files, "index.html", "card", "tile").files;
+  assert.match(
+    result["styles.css"],
+    /data-instance="tile"\]\[data-variant="card"/,
+  );
+  assert.equal(
+    analyze(result).objects.get("first").attrs["data-instance"],
+    "tile",
+  );
+});

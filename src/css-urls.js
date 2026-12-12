@@ -1,3 +1,5 @@
+import postcss from "postcss";
+import { resolveFile } from "./files.js";
 import valueParser from "postcss-value-parser";
 
 // Only a single literal token is a statically identifiable URL.
@@ -43,4 +45,40 @@ export function rewriteCssUrls(source, resolve, isImport = false) {
     if (first?.type === "string") replace(first);
   }
   return parsed.toString();
+}
+
+// Static reachability only. A selector in a disconnected page's stylesheet
+// must never be rewritten just because its spelling matches the current ID.
+export function linkedStyles(files, ix) {
+  const paths = new Set();
+  function add(from, ref) {
+    const path = resolveFile(from, ref);
+    if (path && /\.css$/i.test(path) && Object.hasOwn(files, path))
+      paths.add(path);
+  }
+  function imports(from, source) {
+    for (const rule of postcss.parse(source, { from: undefined }).nodes) {
+      if (rule.type !== "atrule" || rule.name.toLowerCase() !== "import")
+        continue;
+      const ref = importReference(rule.params)?.ref;
+      if (ref) add(from, ref);
+    }
+  }
+  function visit(n) {
+    if (n.tagName === "template") return;
+    if (n.tagName === "link") {
+      const a = Object.fromEntries(
+        n.attrs.map(({ name, value }) => [name, value]),
+      );
+      if (a.href && a.rel?.toLowerCase().split(/\s+/).includes("stylesheet"))
+        add(ix.page, a.href);
+    }
+    if (n.tagName === "style")
+      imports(ix.page, n.childNodes.map((n) => n.value).join(""));
+    for (const child of n.childNodes || []) visit(child);
+  }
+  visit(ix.root);
+  // Set iteration visits newly discovered paths once, including import cycles.
+  for (const path of paths) imports(path, files[path]);
+  return paths;
 }

@@ -98,3 +98,26 @@ test("timeline reads CSS edits, preserves foreign animations and removes only th
   f[CSS] = p.files[CSS].replace("#text-1 {", "#text-1 { animation: mine 1s;");
   assert.throws(() => key(25, ".5"), /custom animation/);
 });
+
+test("read-only validation view never shares a writable tree with style transactions", () => {
+  const p = fixture(),
+    h = new History(p),
+    ix = h.inspect();
+  const before = ix.sheet.toString();
+  const next = editStyle(p.files, id, {
+    scope: "#" + id,
+    prop: "color",
+    value: "red",
+  });
+  assert.equal(h.inspect(), ix);
+  assert.equal(ix.sheet.toString(), before);
+  h.editFiles(h.revision, next, HTML);
+  assert.equal(h.inspect().sheet.toString(), next[CSS]);
+  h.undo();
+  assert.equal(h.inspect().sheet.toString(), before);
+  h.redo();
+  assert.equal(h.inspect().sheet.toString(), next[CSS]);
+  h.current.files[CSS] += "invalid {";
+  assert.ok(h.inspect().issues.length);
+  assert.throws(() => h.editFiles(h.revision, p.files, HTML), /CSS/);
+});

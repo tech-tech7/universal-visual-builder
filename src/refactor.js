@@ -1,3 +1,4 @@
+import { linkedStyles } from "./css-urls.js";
 import { parser as cssGrammar } from "@lezer/css";
 import { simple } from "acorn-walk";
 import {
@@ -209,17 +210,45 @@ export function planRename(files, page = HTML, id, nextId) {
     add(file, start, end, text, kind);
   };
   htmlChanges(files, page, obj, nextId, add);
-  const css = files[CSS];
-  cssGrammar.parse(css).iterate({
-    enter(n) {
-      if (n.name !== "IdName") return;
-      const selector = css.slice(n.from, n.to);
-      if (selector === "#" + nextId)
-        throw Error("The stylesheet already refers to #" + nextId + ".");
-      if (selector === "#" + id)
-        addShared(CSS, n.from, n.to, "#" + nextId, "CSS selector");
-    },
-  });
+  const paths = linkedStyles(files, ix);
+  paths.add(CSS);
+  for (const file of paths) {
+    const css = files[file];
+    cssGrammar.parse(css).iterate({
+      enter(n) {
+        if (n.name === "AttributeSelector" && obj.tag === "template") {
+          const name = n.node.getChild("AttributeName"),
+            value = n.node.getChild("StringLiteral"),
+            op = n.node.getChild("MatchOp");
+          if (
+            !name ||
+            !value ||
+            !op ||
+            css.slice(name.from, name.to) !== "data-instance" ||
+            css.slice(op.from, op.to) !== "="
+          )
+            return;
+          const reference = css.slice(value.from + 1, value.to - 1);
+          if (reference === nextId)
+            throw Error(file + " already refers to component " + nextId + ".");
+          if (reference === id)
+            addShared(
+              file,
+              value.from + 1,
+              value.to - 1,
+              nextId,
+              "component selector",
+            );
+        }
+        if (n.name !== "IdName") return;
+        const selector = css.slice(n.from, n.to);
+        if (selector === "#" + nextId)
+          throw Error(file + " already refers to #" + nextId + ".");
+        if (selector === "#" + id)
+          addShared(file, n.from, n.to, "#" + nextId, "CSS selector");
+      },
+    });
+  }
   scriptChanges(ix, files, id, nextId, addShared);
   const result = { ...files };
   for (const c of [...changes].sort((a, b) => b.start - a.start))

@@ -1,6 +1,6 @@
 import { relativePath, validateFiles } from "./files.js";
 import { packFiles, unpackFiles } from "./zip.js";
-import { HTML, CSS, JS, escapeText, editable } from "./source.js";
+import { HTML, CSS, JS, escapeText, editable, analyze } from "./source.js";
 import { editSource } from "./drafts.js";
 import { programSource } from "./program.js";
 
@@ -101,12 +101,34 @@ export class History {
     this.checkRevision(base);
     this.commit(editSource(this.current, path, text));
   }
+  // A single read-only view shared by validation and the inspector. Mutating
+  // commands always call editable() to obtain their own PostCSS tree.
+  #view;
+  inspect(page = HTML) {
+    const files = this.current.files,
+      cached = this.#view;
+    if (
+      cached?.page === page &&
+      cached.files === files &&
+      cached.entries.length === Object.keys(files).length &&
+      cached.entries.every(([path, value]) => files[path] === value)
+    )
+      return cached.index;
+    const index = analyze(files, page);
+    this.#remember(files, page, index);
+    return index;
+  }
+  #remember(files, page, index) {
+    Object.freeze(index.issues);
+    this.#view = { files, page, index, entries: Object.entries(files) };
+  }
   editFiles(base, files, page) {
     this.checkRevision(base);
     if (files === this.current.files) return;
-    editable(this.current.files, page);
+    const issues = this.inspect(page).issues;
+    if (issues.length) throw Error(issues.join("\n"));
     const next = validate({ ...this.current, files });
-    editable(next.files, page);
+    const index = editable(next.files, page);
     for (const path of Object.keys(files)) {
       if (
         path === page ||
@@ -118,6 +140,7 @@ export class History {
       editable(files, path);
     }
     this.commit(next);
+    this.#remember(files, page, index);
   }
   undo() {
     if (this.past.length) {
