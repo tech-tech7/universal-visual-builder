@@ -1,6 +1,6 @@
 import { readFlows } from "./workflows.js";
 export { readFlows } from "./workflows.js";
-import { newKeyAttribute, requireSinglePage } from "./documents.js";
+import { newKeyAttribute } from "./documents.js";
 import {
   editable,
   HTML,
@@ -16,17 +16,12 @@ import {
 export function programSource() {
   return "// Edit workflows here or in the Logic panel.\nconst workflows = [];\n\nmountComponents();\nstartWorkflows(workflows);\n";
 }
-export function addFlow(files, flow, page = HTML) {
-  const ix = editable(files, page),
-    { entries, array } = readFlows(ix);
-  if (!ix.objects.has(flow.source) || !ix.objects.has(flow.target))
-    throw Error("Select an event source and target.");
-  for (const id of [flow.source, flow.target]) requireSinglePage(ix, id, JS);
-  const last = entries.at(-1),
-    at = last?.end ?? array.start + 1;
-  const text = (last ? "," : "") + "\n  " + JSON.stringify(flow);
-  return { ...files, [JS]: patch(files[JS], at, at, text) };
-}
+export {
+  addFlow,
+  updateFlow,
+  removeFlow,
+  saveInteraction,
+} from "./interaction-edits.js";
 export function component(files, id, page = HTML) {
   const ix = editable(files, page),
     o = ix.objects.get(id);
@@ -107,7 +102,18 @@ export function edges(ix) {
         at: o.loc.startOffset,
       });
   try {
-    for (const { flow, start } of readFlows(ix).entries) {
+    const { entries, functions } = readFlows(ix);
+    for (const { flow, start } of entries) {
+      if (!ix.objects.has(flow.source) && !ix.objects.has(flow.target))
+        continue;
+      if (flow.action === "call" && functions.has(flow.run))
+        refs.push({
+          from: flow.source,
+          to: flow.run,
+          kind: "calls",
+          file: JS,
+          at: functions.get(flow.run).start,
+        });
       refs.push({
         from: flow.source,
         to: flow.target,

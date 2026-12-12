@@ -37,7 +37,7 @@ export function rewriteModule(source, rewrite, allowClassic = false) {
 export function applyRanges(source, edits) {
   let end = 0;
   const pieces = [];
-  for (const e of edits.sort((a, b) => a.start - b.start)) {
+  for (const e of edits.sort((a, b) => a.start - b.start || a.end - b.end)) {
     if (e.start < end || e.end > source.length)
       throw Error("Source ranges overlap. Review the file in Code.");
     pieces.push(source.slice(end, e.start), e.text);

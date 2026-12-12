@@ -21,7 +21,7 @@ export function createProject(name, type, runtime) {
   const files = {
     [HTML]: blankPage(name),
     [CSS]:
-      "* { box-sizing: border-box; }\nbody { margin: 0; min-height: 100vh; position: relative; font-family: system-ui, sans-serif; color: #272640; }\n",
+      "* { box-sizing: border-box; }\n[hidden] { display: none !important; }\nbody { margin: 0; min-height: 100vh; position: relative; font-family: system-ui, sans-serif; color: #272640; }\n",
     [JS]: programSource(),
     "runtime.js": runtime,
   };

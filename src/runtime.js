@@ -34,23 +34,79 @@ function mountComponents(root = document, stack = []) {
   }
 }
 function startWorkflows(list) {
-  const state = Object.create(null);
-  for (const flow of list) {
-    document.addEventListener(flow.event, (event) => {
-      const source = event.composedPath().find((el) => el.id === flow.source);
-      if (!source) return;
-      const value = Number(state[flow.variable] ?? flow.initial ?? 0);
-      if (flow.condition === "positive" && value <= 0) return;
-      state[flow.variable] = value + Number(flow.delta || 0);
-      const target =
-        source.getRootNode().getElementById(flow.target) ||
-        document.getElementById(flow.target);
-      if (!target) return;
-      if (flow.action === "text") target.textContent = flow.value;
-      if (flow.action === "counter")
-        target.textContent = String(state[flow.variable]);
-      if (flow.action === "color") target.style.backgroundColor = flow.value;
-      if (flow.action === "toggle") target.hidden = !target.hidden;
-    });
+  const states = new WeakMap();
+  function handle(flow, event, root) {
+    const source = event.composedPath().find((el) => el.id === flow.source);
+    if (!source || source.getRootNode() !== root) return;
+    if (
+      ["pointerenter", "pointerleave"].includes(flow.event) &&
+      event.target !== source
+    )
+      return;
+    const target =
+      root.getElementById(flow.target) || document.getElementById(flow.target);
+    if (!target) return;
+    const owner =
+      flow.scope === "page"
+        ? document
+        : flow.scope === "object"
+          ? source
+          : root;
+    if (!states.has(owner)) states.set(owner, new Map());
+    const state = states.get(owner);
+    const previous = Number(state.get(flow.variable) ?? flow.initial ?? 0);
+    if (flow.condition === "positive" && previous <= 0) return;
+    if (flow.condition === "zero" && previous !== 0) return;
+    if (flow.condition === "filled" && !source.value?.trim()) return;
+    if (flow.condition === "empty" && source.value?.trim()) return;
+    const amount = Number(flow.delta ?? 0);
+    let value = previous + amount;
+    if (flow.operation === "set") value = amount;
+    if (flow.operation === "multiply") value = previous * amount;
+    if (!Number.isFinite(value))
+      throw Error("Invalid number for " + flow.variable);
+    if (flow.variable !== undefined || flow.action === "counter")
+      state.set(flow.variable, value);
+    switch (flow.action) {
+      case "text":
+        target.textContent = flow.value;
+        break;
+      case "counter":
+        target.textContent = String(value);
+        break;
+      case "color":
+        target.style.backgroundColor = flow.value;
+        break;
+      case "copy":
+        target.textContent = source.value;
+        break;
+      case "toggle":
+        target.hidden = !target.hidden;
+        break;
+      case "show":
+        target.hidden = false;
+        break;
+      case "hide":
+        target.hidden = true;
+        break;
+      case "call":
+        flow.run(source, target, value, event);
+        break;
+    }
   }
+  function listen(root) {
+    for (const flow of list) {
+      const capture = ["pointerenter", "pointerleave"].includes(flow.event);
+      root.addEventListener(
+        flow.event,
+        (event) => handle(flow, event, root),
+        capture,
+      );
+    }
+    // Non-composed events like change stay inside their component.
+    for (const host of root.querySelectorAll("[data-instance]")) {
+      if (host.shadowRoot) listen(host.shadowRoot);
+    }
+  }
+  listen(document);
 }

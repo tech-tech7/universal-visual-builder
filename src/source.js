@@ -44,12 +44,17 @@ export function isDesignSourceValid(path, source) {
   }
 }
 const parseSheet = (source) => postcss.parse(source, { from: undefined });
-const parseScript = (source) =>
-  jsParse(source, {
+const parseScript = (source) => {
+  const comments = [];
+  const ast = jsParse(source, {
+    onComment: comments,
     ecmaVersion: "latest",
     sourceType: "script",
     locations: true,
   });
+  ast.comments = comments;
+  return ast;
+};
 
 export function analyze(files, page = HTML) {
   const document = indexDocument(page, files[page]);
