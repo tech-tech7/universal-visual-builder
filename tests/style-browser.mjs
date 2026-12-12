@@ -144,6 +144,31 @@ export async function checkStyles(browser, base, root) {
       await page.locator(".motion summary").click();
     await click("0%");
     assert.equal(await field("Key value").inputValue(), "0.2");
+    await draw("Heading", 420, 495);
+    await click("Create component");
+    await field("Public name").fill("headline");
+    await click("Expose text");
+    await click("component-2", page.locator("#leftBody"));
+    await edit("Override headline", "Independent");
+    await edit("Shared headline", "Default");
+    const readSlot = (frame, i) =>
+      frame.locator("#instance-" + i).evaluate((host) => {
+        const slot = host.shadowRoot.querySelector("slot");
+        return slot
+          .assignedNodes({ flatten: true })
+          .map((n) => n.textContent)
+          .join("");
+      });
+    assert.equal(await readSlot(canvas, 3), "Default");
+    assert.equal(await readSlot(canvas, 4), "Independent");
+    await click("Reset headline");
+    assert.equal(await readSlot(canvas, 4), "Default");
+    await page.locator("#undo").click();
+    assert.equal(await readSlot(canvas, 4), "Independent");
+    await click("Preview");
+    const preview = page.frameLocator('iframe[title="Running application"]');
+    assert.equal(await readSlot(preview, 4), "Independent");
+    await click("Close dialog");
     const data = await exportedFiles(page);
     assert.match(data["styles.css"], /\.headline:hover/);
     assert.match(data["styles.css"], /transition: transform 120ms ease/);
@@ -155,6 +180,8 @@ export async function checkStyles(browser, base, root) {
     );
     await page.goto(base + "/export/style/");
     assert.equal(await component(page, 2).textContent(), "Second");
+    assert.equal(await readSlot(page, 3), "Default");
+    assert.equal(await readSlot(page, 4), "Independent");
     assert.equal(
       await style(component(page, 1), "background-color"),
       "rgb(221, 160, 221)",

@@ -1,3 +1,5 @@
+import { slotPanel } from "./slot-panel.js";
+import { contract } from "./slots.js";
 import { readPath, pointEdit, vectorOverlay } from "./vector-points.js";
 import { openHTML, linkResource, scriptsOf } from "./import-site.js";
 import previewForms from "./preview-forms.js?raw";
@@ -1220,17 +1222,21 @@ function renderInspector() {
   const canText =
     o.loc.endTag && !o.node.childNodes.some((c) => c.nodeName !== "#text");
   const content = [];
-  if (o.attrs["data-instance"])
-    content.push(
-      input(
-        "Instance text override",
-        o.attrs["data-text"],
-        safe((v) =>
-          commit(attribute(files(), selected, "data-text", v, pagePath)),
+  if (o.attrs["data-instance"]) {
+    if (
+      ix.templates.has(o.attrs["data-instance"]) &&
+      contract(ix, o).legacyText
+    )
+      content.push(
+        input(
+          "Instance text override",
+          o.attrs["data-text"],
+          safe((v) =>
+            commit(attribute(files(), selected, "data-text", v, pagePath)),
+          ),
         ),
-      ),
-    );
-  else if (canText)
+      );
+  } else if (canText)
     content.push(
       input(
         "Text",
@@ -1344,7 +1350,11 @@ function renderInspector() {
     );
   }
   if (content.length) panel.append(section("Content", ...content));
-  if (o.attrs["data-instance"]) panel.append(variantControls(styleContext()));
+  if (o.attrs["data-instance"]) {
+    const slots = slotPanel(styleContext());
+    if (slots) panel.append(slots);
+    panel.append(variantControls(styleContext()));
+  }
   if (["Design", "Split"].includes(mode)) {
     const key = o.key || pagePath + "#" + o.id;
     panel.append(

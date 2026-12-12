@@ -3,12 +3,12 @@ import { assetMime } from "./files.js";
 import { HTML, CSS } from "./source.js";
 import { resources, isExternal, textURL } from "./resources.js";
 const tags = new Set(
-  "div section article main header footer nav aside span p h1 h2 h3 h4 h5 h6 ul ol li button label input textarea select option form img audio video source svg path circle rect polygon line a strong em br hr template figure figcaption table tbody tr td th".split(
+  "slot div section article main header footer nav aside span p h1 h2 h3 h4 h5 h6 ul ol li button label input textarea select option form img audio video source svg path circle rect polygon line a strong em br hr template figure figcaption table tbody tr td th".split(
     " ",
   ),
 );
 const attrs = new Set(
-  "id class style title alt type placeholder value checked disabled required min max pattern name role hidden width height viewBox preserveAspectRatio d points fill stroke stroke-width x y x1 x2 y1 y2 cx cy r rx ry controls".split(
+  "slot id class style title alt type placeholder value checked disabled required min max pattern name role hidden width height viewBox preserveAspectRatio d points fill stroke stroke-width x y x1 x2 y1 y2 cx cy r rx ry controls".split(
     " ",
   ),
 );
