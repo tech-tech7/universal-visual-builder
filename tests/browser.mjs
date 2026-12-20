@@ -1,3 +1,4 @@
+import { checkInspector, checkTouchOrdering } from "./inspector-browser.mjs";
 import { checkAnonymousLayers } from "./import-selection-browser.mjs";
 import { checkImport } from "./import-browser.mjs";
 import { checkApps } from "./apps-browser.mjs";
@@ -69,6 +70,8 @@ const executablePath =
 let browser;
 try {
   browser = await chromium.launch({ executablePath });
+  await checkTouchOrdering(browser, base);
+  await checkInspector(browser, base);
   await checkAnonymousLayers(browser, base);
   await checkImport(browser, base, exported);
   await checkApps(browser, base, exported);
@@ -244,7 +247,7 @@ try {
   await checkLegacyRecovery(browser, base);
   await checkQuotaRecovery(chromium, executablePath, base);
   console.log(
-    "PASS · Touch selection on pasted HTML, nested layers, inline JS round trip, exported HTTP request, quote and task apps, layer tree, design handles, freehand and Bézier paths, CSS cascade, variants, animation, media insertion, accessibility checks, graph connections, runtime traces, visual functions, shared callers, code round trips, live input, pointer events, draw, inspector, bidirectional edit, workflow, graph, preview, components, autosave, import and standalone ZIP execution, page isolation, reviewed rename, atomic undo, draft recovery, legacy migration, project library, snapshots, concurrent-tab recovery, quota recovery, nested module execution, asset moves and standalone resource resolution.",
+    "PASS · Body attributes, CSS toggles, compound colors, SVG, reviewed cleanup, inline ID rename, desktop and touch reordering, touch selection on pasted HTML, nested layers, inline JS round trip, exported HTTP request, quote and task apps, layer tree, design handles, freehand and Bézier paths, CSS cascade, variants, animation, media insertion, accessibility checks, graph connections, runtime traces, visual functions, shared callers, code round trips, live input, pointer events, draw, inspector, bidirectional edit, workflow, graph, preview, components, autosave, import and standalone ZIP execution, page isolation, reviewed rename, atomic undo, draft recovery, legacy migration, project library, snapshots, concurrent-tab recovery, quota recovery, nested module execution, asset moves and standalone resource resolution.",
   );
 } finally {
   await browser?.close();

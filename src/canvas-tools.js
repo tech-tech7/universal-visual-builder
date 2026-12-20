@@ -43,6 +43,7 @@ export function handles({
   overlay,
   doc,
   resolveNode,
+  touch,
   ids,
   selected,
   ix,
@@ -68,7 +69,18 @@ export function handles({
     };
     position(box);
     overlay.append(frame);
-    if (id !== selected || !unlockable(ix, id)) continue;
+    if (node === doc.body || id !== selected || !unlockable(ix, id)) continue;
+    if (matchMedia("(pointer: coarse)").matches && ids.size === 1) {
+      const grip = btn("", null, "touch-move", "move");
+      if ((box.cx + box.w / 2) * scale + 46 < overlay.clientWidth)
+        grip.style.right = "-44px";
+      else if ((box.cx - box.w / 2) * scale > 46) {
+        grip.style.right = "auto";
+        grip.style.left = "-44px";
+      }
+      frame.append(grip);
+      touch(grip, node, id);
+    }
     for (const edge of ["nw", "ne", "sw", "se", "rotate"]) {
       const name = edge === "rotate" ? "Rotate selection" : "Resize " + edge;
       const grip = btn("", null, "grip " + edge);

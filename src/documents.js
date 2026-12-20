@@ -2,7 +2,7 @@ import { parse } from "parse5";
 
 // The design projection and layer index share the same safe element set.
 export const designTags = new Set(
-  "slot div section article main header footer nav aside span p h1 h2 h3 h4 h5 h6 ul ol li button label input textarea select option optgroup form img audio video source svg path circle rect polygon line a strong em br hr template figure figcaption table caption colgroup col thead tbody tfoot tr td th blockquote details summary fieldset legend pre code b i u small time mark sub sup s q kbd abbr cite address dl dt dd picture".split(
+  "body slot div section article main header footer nav aside span p h1 h2 h3 h4 h5 h6 ul ol li button label input textarea select option optgroup form img audio video source svg g defs linearGradient radialGradient stop ellipse polyline text tspan path circle rect polygon line a strong em br hr template figure figcaption table caption colgroup col thead tbody tfoot tr td th blockquote details summary fieldset legend pre code b i u small time mark sub sup s q kbd abbr cite address dl dt dd picture".split(
     " ",
   ),
 );
@@ -101,9 +101,10 @@ export function indexDocument(page, source) {
         "option",
         "optgroup",
       ].includes(node.tagName) &&
-      (node.namespaceURI?.endsWith("xhtml") || node.tagName === "svg");
+      (node.namespaceURI?.endsWith("xhtml") ||
+        node.namespaceURI?.endsWith("svg"));
     if (inBody && node.tagName && loc && (id || selectable)) {
-      const ref = id || "\0" + layers.size;
+      const ref = id || (node === body ? "\0body" : "\0" + layers.size);
       layers.set(ref, {
         page,
         id,
@@ -207,7 +208,7 @@ export function requireSinglePage(ix, id, resource) {
 }
 
 export const idRefs = new Set(
-  "for form list headers aria-labelledby aria-describedby aria-controls aria-owns aria-flowto aria-activedescendant aria-details aria-errormessage data-instance".split(
+  "for form list headers itemref popovertarget commandfor aria-labelledby aria-describedby aria-controls aria-owns aria-flowto aria-activedescendant aria-details aria-errormessage data-instance".split(
     " ",
   ),
 );

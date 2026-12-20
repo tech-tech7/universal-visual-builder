@@ -1,3 +1,4 @@
+import { colorField } from "./colors.js";
 import { btn, el, input, row, select } from "./ui.js";
 import {
   functionSource,
@@ -6,10 +7,26 @@ import {
 } from "./action-functions.js";
 
 export function valueField(label, initial, update, type = "text") {
-  const field = input(label, initial, () => {}, type);
+  const field = input(
+    label,
+    initial,
+    () => {},
+    type === "paint" ? "text" : type,
+  );
   const control = field.querySelector("input");
   control.oninput = () =>
     update(type === "number" ? control.valueAsNumber : control.value);
+  if (type === "paint")
+    return colorField(
+      field,
+      "color",
+      null,
+      (v) => {
+        control.value = v;
+        update(v);
+      },
+      "Pick " + label,
+    );
   return field;
 }
 export function makeStep(action) {
@@ -104,6 +121,7 @@ export function functionEditor(panel, definition, callers) {
               step.value = v;
               updateCode();
             },
+            step.action === "text" ? "text" : "paint",
           ),
         );
       block.append(fields, controls);

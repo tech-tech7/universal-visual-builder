@@ -1,4 +1,12 @@
-import { linkedStyles } from "./css-urls.js";
+import valueParser from "postcss-value-parser";
+import { styleSources } from "./properties.js";
+import {
+  walkHtml,
+  scriptSources,
+  directLookup,
+  documentAmbiguous,
+} from "./references.js";
+import { applyRanges } from "./module-source.js";
 import { parser as cssGrammar } from "@lezer/css";
 import { simple } from "acorn-walk";
 import {
@@ -7,25 +15,27 @@ import {
   newKeyAttribute,
   requireSinglePage,
 } from "./documents.js";
-import {
-  HTML,
-  CSS,
-  JS,
-  editable,
-  replaceAttributeValue,
-  patch,
-} from "./source.js";
+import { HTML, CSS, JS, editable, replaceAttributeValue } from "./source.js";
 import { readFlows } from "./workflows.js";
 
 const simpleId = /^[A-Za-z_][\w-]*$/;
-function walkHtml(node, visit, definition = null) {
-  if (node.tagName) visit(node, definition);
-  if (node.tagName === "template")
-    definition = node.attrs.find((a) => a.name === "id")?.value || true;
-  for (const child of (node.content || node).childNodes || [])
-    walkHtml(child, visit, definition);
+function fragmentRanges(value, id, nextId) {
+  const edits = [];
+  valueParser(value).walk((n) => {
+    if (n.type !== "function" || n.value.toLowerCase() !== "url") return;
+    const args = n.nodes.filter((x) => !["comment", "space"].includes(x.type));
+    if (
+      args.length === 1 &&
+      ["word", "string"].includes(args[0].type) &&
+      args[0].value === "#" + id
+    ) {
+      const start = args[0].sourceIndex + (args[0].type === "string" ? 2 : 1);
+      edits.push({ start, end: start + id.length, text: nextId });
+    }
+    return false;
+  });
+  return edits;
 }
-
 function htmlChanges(files, page, obj, nextId, add) {
   for (const [file, text] of Object.entries(files)) {
     if (!file.toLowerCase().endsWith(".html")) continue;
@@ -45,14 +55,18 @@ function htmlChanges(files, page, obj, nextId, add) {
     });
     walkHtml(doc.root, (node, definition) => {
       for (const a of node.attrs) {
-        const range = node.sourceCodeLocation?.attrs?.[a.name];
-        if (a.namespace || !range) continue;
+        const attrName = a.prefix ? a.prefix + ":" + a.name : a.name;
+        const range = node.sourceCodeLocation?.attrs?.[attrName];
+        if ((a.namespace && attrName !== "xlink:href") || !range) continue;
         let value = a.value;
         const target =
           file === page &&
           node.sourceCodeLocation?.startOffset === obj.loc.startOffset;
         if (a.name === "id" && target) value = nextId;
-        else if (a.name === "href" && ["a", "area"].includes(node.tagName)) {
+        else if (
+          a.name === "href" &&
+          ["a", "area", "use", "textPath"].includes(node.tagName)
+        ) {
           if (
             !value.includes("#") ||
             /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(value)
@@ -80,6 +94,23 @@ function htmlChanges(files, page, obj, nextId, add) {
             id === obj.id ? nextId : id,
           );
         }
+        if (
+          file === page &&
+          !definition &&
+          [
+            "style",
+            "fill",
+            "stroke",
+            "filter",
+            "mask",
+            "clip-path",
+            "marker-start",
+            "marker-mid",
+            "marker-end",
+          ].includes(a.name)
+        ) {
+          value = applyRanges(value, fragmentRanges(value, obj.id, nextId));
+        }
         if (value === a.value) continue;
         if (doc.issues.length)
           throw Error("Repair " + file + " before updating its references.");
@@ -98,94 +129,84 @@ function htmlChanges(files, page, obj, nextId, add) {
   }
 }
 
-function bindsDocument(pattern) {
-  if (!pattern) return false;
-  switch (pattern.type) {
-    case "Identifier":
-      return pattern.name === "document";
-    case "ArrayPattern":
-      return pattern.elements.some(bindsDocument);
-    case "ObjectPattern":
-      return pattern.properties.some((p) =>
-        bindsDocument(p.value ?? p.argument),
-      );
-    case "RestElement":
-      return bindsDocument(pattern.argument);
-    case "AssignmentPattern":
-      return bindsDocument(pattern.left);
-    default:
-      return false;
-  }
-}
-
-function scriptChanges(ix, files, oldId, nextId, addShared) {
-  const domCalls = [];
-  let uncertain = false;
-  const binding = (n) => {
-    if (bindsDocument(n)) uncertain = true;
-  };
-  const fn = (n) => {
-    binding(n.id);
-    n.params.forEach(binding);
-  };
-  simple(ix.ast, {
-    FunctionDeclaration: fn,
-    FunctionExpression: fn,
-    ArrowFunctionExpression: fn,
-    ClassDeclaration: (n) => binding(n.id),
-    ClassExpression: (n) => binding(n.id),
-    AssignmentExpression: (n) => binding(n.left),
-    VariableDeclarator: (n) => binding(n.id),
-    CatchClause: (n) => binding(n.param),
-    WithStatement: () => {
-      uncertain = true;
-    },
-    CallExpression(n) {
-      const {
-        callee,
-        arguments: [arg],
-      } = n;
-      if (
-        callee.type !== "MemberExpression" ||
-        callee.computed ||
-        callee.object.name !== "document" ||
-        arg?.type !== "Literal"
-      )
-        return;
-      const method = callee.property.name;
-      if (
-        !["getElementById", "querySelector", "querySelectorAll"].includes(
-          method,
+function scriptChanges(ix, files, oldId, nextId, add, addShared, warnings) {
+  const scripts = scriptSources(files, ix, (file, reason) =>
+    warnings.push(file + " · " + reason),
+  );
+  const ambiguousClassic = scripts.some(
+    (s) => s.ast.sourceType === "script" && documentAmbiguous(s.ast),
+  );
+  for (const { file, start, ast, text, embedded } of scripts) {
+    const write = embedded ? add : addShared;
+    const ambiguous = ambiguousClassic || documentAmbiguous(ast);
+    function literal(arg, kind) {
+      if (arg.value === nextId)
+        throw Error(file + " already refers to " + nextId + ".");
+      if (arg.value === oldId)
+        write(file, start + arg.start + 1, start + arg.end - 1, nextId, kind);
+    }
+    simple(ast, {
+      CallExpression(n) {
+        if (!directLookup(n)) return;
+        const arg = n.arguments[0];
+        if (arg?.type !== "Literal" || typeof arg.value !== "string") {
+          warnings.push(file + " · Dynamic lookup on line " + n.loc.start.line);
+          return;
+        }
+        const lookup = n.callee.property.name === "getElementById";
+        if (
+          ![oldId, nextId].some((id) =>
+            lookup ? arg.value === id : arg.value.includes("#" + id),
+          )
         )
+          return;
+        if (ambiguous)
+          throw Error(
+            "The document binding in " +
+              file +
+              " is ambiguous. Review the lookup in source.",
+          );
+        if (lookup) {
+          literal(arg, "DOM lookup");
+          return;
+        }
+        const selector = arg.value;
+        if (
+          text.slice(arg.start + 1, arg.end - 1) !== selector ||
+          /[{}]/.test(selector)
+        ) {
+          warnings.push(
+            file + " · Review escaped selector on line " + n.loc.start.line,
+          );
+          return;
+        }
+        cssGrammar.parse(selector + "{}").iterate({
+          enter(token) {
+            if (token.name !== "IdName") return;
+            const id = selector.slice(token.from + 1, token.to);
+            if (id === nextId)
+              throw Error(file + " already refers to #" + nextId + ".");
+            if (id === oldId)
+              write(
+                file,
+                start + arg.start + 2 + token.from,
+                start + arg.start + 1 + token.to,
+                nextId,
+                "DOM selector",
+              );
+          },
+        });
+      },
+    });
+    if (
+      file === JS &&
+      ast.body.some((n) =>
+        n.declarations?.some((d) => d.id.name === "workflows"),
       )
-        return;
-      const prefix = method === "getElementById" ? "" : "#";
-      if (arg.value === prefix + oldId || arg.value === prefix + nextId)
-        domCalls.push({ arg, prefix });
-    },
-  });
-  function literal(node, prefix, kind) {
-    if (node.value === prefix + nextId)
-      throw Error("app.js already refers to " + nextId + ".");
-    const quote = files[JS][node.start];
-    addShared(JS, node.start, node.end, quote + prefix + nextId + quote, kind);
-  }
-  for (const { arg, prefix } of domCalls) {
-    if (uncertain)
-      throw Error(
-        "The document binding in app.js is ambiguous. Review the lookup in source.",
-      );
-    literal(arg, prefix, "DOM lookup");
-  }
-  if (
-    ix.ast.body.some((n) =>
-      n.declarations?.some((d) => d.id.name === "workflows"),
-    )
-  ) {
-    for (const entry of readFlows(ix).entries) {
-      for (const endpoint of entry.endpoints)
-        if ([oldId, nextId].includes(endpoint.value))
-          literal(endpoint, "", "workflow endpoint");
+    ) {
+      for (const entry of readFlows(ix).entries)
+        for (const endpoint of entry.endpoints)
+          literal(endpoint, "workflow endpoint");
     }
   }
 }
@@ -201,7 +222,8 @@ export function planRename(files, page = HTML, id, nextId) {
     );
   if (ix.ids.has(nextId))
     throw Error("The page already contains #" + nextId + ".");
-  const changes = [];
+  const changes = [],
+    warnings = [];
   const add = (file, start, end, text, kind) =>
     changes.push({ file, start, end, text, kind });
   const addShared = (file, start, end, text, kind) => {
@@ -210,13 +232,31 @@ export function planRename(files, page = HTML, id, nextId) {
     add(file, start, end, text, kind);
   };
   htmlChanges(files, page, obj, nextId, add);
-  const paths = linkedStyles(files, ix);
-  paths.add(CSS);
-  for (const file of paths) {
-    const css = files[file];
+  const sheets = styleSources(files, ix, (file, reason) => {
+    throw Error(file + " · " + reason);
+  });
+  if (!sheets.some((s) => s.file === CSS))
+    sheets.push({ file: CSS, start: 0, text: files[CSS] });
+  for (const { file, start, text: css, embedded, root } of sheets) {
+    const write = (file, from, to, value, kind) =>
+      (embedded ? add : addShared)(file, start + from, start + to, value, kind);
+    root?.walkDecls((d) => {
+      const raw = d.raws.value?.raw ?? d.value;
+      const offset =
+        d.source.start.offset + d.prop.length + d.raws.between.length;
+      if (css.slice(offset, offset + raw.length) !== raw) return;
+      for (const edit of fragmentRanges(raw, id, nextId))
+        write(
+          file,
+          offset + edit.start,
+          offset + edit.end,
+          nextId,
+          "CSS fragment",
+        );
+    });
     cssGrammar.parse(css).iterate({
       enter(n) {
-        if (n.name === "AttributeSelector" && obj.tag === "template") {
+        if (n.name === "AttributeSelector") {
           const name = n.node.getChild("AttributeName"),
             value = n.node.getChild("StringLiteral"),
             op = n.node.getChild("MatchOp");
@@ -224,20 +264,24 @@ export function planRename(files, page = HTML, id, nextId) {
             !name ||
             !value ||
             !op ||
-            css.slice(name.from, name.to) !== "data-instance" ||
+            !(
+              css.slice(name.from, name.to) === "id" ||
+              (obj.tag === "template" &&
+                css.slice(name.from, name.to) === "data-instance")
+            ) ||
             css.slice(op.from, op.to) !== "="
           )
             return;
           const reference = css.slice(value.from + 1, value.to - 1);
           if (reference === nextId)
-            throw Error(file + " already refers to component " + nextId + ".");
+            throw Error(file + " already refers to " + nextId + ".");
           if (reference === id)
-            addShared(
+            write(
               file,
               value.from + 1,
               value.to - 1,
               nextId,
-              "component selector",
+              "attribute selector",
             );
         }
         if (n.name !== "IdName") return;
@@ -245,13 +289,16 @@ export function planRename(files, page = HTML, id, nextId) {
         if (selector === "#" + nextId)
           throw Error(file + " already refers to #" + nextId + ".");
         if (selector === "#" + id)
-          addShared(file, n.from, n.to, "#" + nextId, "CSS selector");
+          write(file, n.from, n.to, "#" + nextId, "CSS selector");
       },
     });
   }
-  scriptChanges(ix, files, id, nextId, addShared);
+  scriptChanges(ix, files, id, nextId, add, addShared, warnings);
   const result = { ...files };
-  for (const c of [...changes].sort((a, b) => b.start - a.start))
-    result[c.file] = patch(result[c.file], c.start, c.end, c.text);
-  return { files: result, changes };
+  for (const file of new Set(changes.map((c) => c.file)))
+    result[file] = applyRanges(
+      files[file],
+      changes.filter((c) => c.file === file),
+    );
+  return { files: result, changes, warnings };
 }

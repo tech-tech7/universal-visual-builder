@@ -409,6 +409,7 @@ export async function logicPanel({
             flow.action === "text" ? "Text to display" : "Background color",
             flow.value ?? "",
             (v) => (flow.value = v),
+            flow.action === "color" ? "paint" : "text",
           ),
         );
       }

@@ -1,3 +1,7 @@
+import { planDeletion } from "./deletion.js";
+import { relocate, dropAt, dropIndicator } from "./ordering.js";
+import { propertyDialog } from "./property-panel.js";
+import { colorField, colorProperty } from "./colors.js";
 import {
   mobile,
   mobilePanels,
@@ -29,7 +33,6 @@ import {
 } from "./canvas-tools.js";
 import {
   layerPanel,
-  shiftLayer,
   visibility,
   unlockable,
   groupLayers,
@@ -77,14 +80,7 @@ import {
   openArchive,
   validate,
 } from "./project.js";
-import {
-  deleteObject,
-  deletionImpact,
-  readFlows,
-  component,
-  instantiate,
-  edges,
-} from "./program.js";
+import { readFlows, component, instantiate, edges } from "./program.js";
 import runtime from "./runtime.js?raw";
 import {
   tools,
@@ -298,8 +294,19 @@ function conflictDialog() {
     btn("Export my edits", exportProject, "outline"),
   );
 }
+const selectionTransitions = new WeakMap();
 function commit(next, id = selected, base = history.revision) {
+  const previous = history.current;
   history.editFiles(base, next, pagePath);
+  if (
+    previous !== history.current &&
+    previous.files[pagePath] !== next[pagePath]
+  )
+    selectionTransitions.set(history.current, {
+      page: pagePath,
+      before: selected,
+      after: id,
+    });
   if (id !== selected || !multiple.has(id)) multiple = new Set(id ? [id] : []);
   selected = id;
   refresh(false);
@@ -442,7 +449,11 @@ const editor = sourceEditor(
     let match;
     if (path === pagePath)
       for (const o of ix.layers.values())
-        if (o.loc.startOffset <= at && at < o.loc.endOffset) match = o.ref;
+        if (
+          o.loc.startOffset <= at &&
+          at < (o.tag === "body" ? o.loc.startTag.endOffset : o.loc.endOffset)
+        )
+          match = o.ref;
     if (path === CSS)
       for (const [id, rules] of ix.styles)
         if (
@@ -788,9 +799,32 @@ function renderLeft() {
           revealLayer(liveLayer(ref));
           scheduleHandles();
         },
-        drop: safe((id, target, zone) =>
-          commit(shiftLayer(files(), id, target, zone, pagePath), id),
-        ),
+        drop: safe(moveLayer),
+        check(o, name) {
+          if (!/^[A-Za-z_][\w-]*$/.test(name))
+            return {
+              message:
+                "Start with a letter or underscore. Use letters, digits, _ or -.",
+            };
+          if (name === o.id) return { message: "Choose a different ID." };
+          if (ix.ids.has(name) || (!o.id && ix.reservedIds.has(name)))
+            return {
+              message: "ID is in use. ",
+              suggestion: uniqueId(ix, name),
+            };
+        },
+        rename(o, name) {
+          if (ix.layers.get(o.ref) !== o)
+            throw Error("Select the current layer.");
+          if (!o.id) {
+            pick(o.ref);
+            commit(addLayerID(files(), o.ref, name, pagePath), name);
+            return;
+          }
+          const plan = planRename(files(), pagePath, o.id, name);
+          pick(o.ref);
+          reviewRename(plan, pagePath, name, history.revision);
+        },
         lock: safe((id, locked) =>
           commit(
             attribute(files(), id, "data-locked", String(locked), pagePath),
@@ -865,7 +899,15 @@ function cssField(label, prop, fallback = "", options) {
   const field = input(label, value, update);
   if (!local && responsiveWidth)
     field.lastElementChild.placeholder = read(base) ?? fallback;
-  return field;
+  return colorProperty(prop)
+    ? colorField(
+        field,
+        prop,
+        liveLayer(selected),
+        update,
+        "Pick color for " + label,
+      )
+    : field;
 }
 function layoutPanel() {
   const choose = (label, prop, options) =>
@@ -924,10 +966,20 @@ function layoutPanel() {
       cssField("Aspect ratio", "aspect-ratio"),
       choose("Overflow", "overflow", "visible hidden clip scroll auto"),
     ),
-    ...(object().id ? [btn("Move into container", moveDialog, "outline")] : []),
+    row(
+      cssField("Layout order", "order"),
+      cssField("Stacking order", "z-index"),
+    ),
+    ...(object().tag !== "body"
+      ? [btn("Reorder / Reparent", moveDialog, "outline")]
+      : []),
   );
 }
 let motionSettings, editingPath;
+function openProperties(attrs = false, state) {
+  const ctx = styleContext();
+  propertyDialog({ ...ctx, reopen: openProperties }, attrs, state);
+}
 function styleContext() {
   const revision = history.revision,
     owner = history,
@@ -937,10 +989,15 @@ function styleContext() {
     ix,
     o,
     doc: $("canvas").contentDocument,
+    node: liveLayer(selected),
     save: (next) => {
-      if (owner !== history || pagePath !== o.page || selected !== o.id)
+      if (
+        owner !== history ||
+        pagePath !== o.page ||
+        selected !== (o.id || o.ref)
+      )
         throw Error("Reopen the current selection.");
-      commit(next, o.id, revision);
+      commit(next, o.id || o.ref, revision);
     },
     reveal: showSource,
     reopen: openStyles,
@@ -1080,6 +1137,12 @@ function renderInspector() {
             refresh();
           },
         ),
+        btn(
+          "Select body",
+          () => pick(ix.layerRefs.get(ix.body)),
+          "list-item",
+          "layers",
+        ),
         btn("Add page", pageDialog, "list-item", "file"),
         ...(!scriptsOf(ix).some((s) => s.source === JS)
           ? [
@@ -1106,7 +1169,46 @@ function renderInspector() {
     );
     return;
   }
-  if (!o.id) {
+  if (o.tag === "body") {
+    panel.append(
+      section(
+        "Document",
+        el("div", layerName(o), "object-title"),
+        row(
+          btn("Artboard settings", () => pick(""), "outline"),
+          btn("Add page", pageDialog, "outline"),
+        ),
+        input(
+          "Classes",
+          o.attrs.class,
+          safe((v) =>
+            commit(attribute(files(), selected, "class", v, pagePath)),
+          ),
+        ),
+        row(
+          btn("Edit attributes", attributeDialog, "outline"),
+          btn(
+            "Style editor",
+            safe(() => openStyles()),
+            "outline",
+          ),
+        ),
+        o.id
+          ? btn("Rename ID", renameDialog, "outline")
+          : btn("Add ID", () => addIdDialog(o), "outline"),
+        btn(
+          "HTML",
+          () =>
+            showSource(
+              pagePath,
+              o.loc.startTag.startOffset,
+              o.loc.startTag.endOffset,
+            ),
+          "outline",
+        ),
+      ),
+    );
+  } else if (!o.id) {
     const ref = o.ref,
       revision = history.revision;
     const name = input("HTML ID", uniqueId(ix, o.tag), () => {});
@@ -1142,9 +1244,10 @@ function renderInspector() {
         ),
         el(
           "p",
-          "Style changes apply to this element only. Add an ID for shared styles, interactions and components.",
+          "Quick edits apply to this element only. Add an ID for interactions and components.",
           "hint",
         ),
+        btn("Delete", confirmDelete, "outline"),
         row(
           name,
           btn(
@@ -1162,6 +1265,17 @@ function renderInspector() {
     renderIdentifiedTools(panel, o);
     if (o.tag === "template") return;
   }
+  panel.append(
+    section(
+      "Source styles",
+      btn(
+        "CSS properties",
+        safe(() => openProperties()),
+        "list-item",
+        "settings",
+      ),
+    ),
+  );
   renderProperties(panel, o);
 }
 function renderIdentifiedTools(panel, o) {
@@ -1343,7 +1457,9 @@ function renderProperties(panel, o) {
   if (multiple.size > 1 && ["Design", "Split"].includes(mode))
     panel.append(arrangePanel());
   const canText =
-    o.loc.endTag && !o.node.childNodes.some((c) => c.nodeName !== "#text");
+    o.tag !== "body" &&
+    o.loc.endTag &&
+    !o.node.childNodes.some((c) => c.nodeName !== "#text");
   const content = [];
   if (o.id && o.attrs["data-instance"]) {
     if (
@@ -1507,6 +1623,7 @@ function renderProperties(panel, o) {
       row(cssField("Text color", "color"), cssField("Radius", "border-radius")),
       cssField("Border", "border"),
       cssField("Shadow", "box-shadow"),
+      cssField("Text shadow", "text-shadow"),
       cssField("Transition", "transition"),
       row(cssField("Font size", "font-size"), cssField("Padding", "padding")),
       cssField("Text align", "text-align", "", [
@@ -1520,7 +1637,7 @@ function renderProperties(panel, o) {
     ),
     layoutPanel(),
   );
-  if (!o.id) return;
+  if (!o.id || o.tag === "body") return;
   panel.append(
     section(
       "Responsive",
@@ -1726,47 +1843,69 @@ function breakpointDialog() {
   );
 }
 function attributeDialog() {
-  let key = "title",
-    value = object().attrs.title || "";
+  openProperties(true);
+}
+function addIdDialog(o) {
+  const revision = history.revision;
+  const value = input("HTML ID", uniqueId(ix, o.tag), () => {});
   modal(
-    "HTML attribute",
-    input("Name", key, (v) => (key = v.trim().toLowerCase())),
-    input("Value", value, (v) => (value = v)),
+    "Add ID",
+    value,
     btn(
-      "Apply attribute",
+      "Add ID",
       safe(() => {
-        commit(attribute(files(), selected, key, value, pagePath));
+        const id = value.lastElementChild.value.trim();
+        commit(addLayerID(files(), o.ref, id, pagePath), id, revision);
         $("modal").close();
       }),
       "primary",
     ),
   );
 }
+function moveLayer(ref, target, zone) {
+  const moved = relocate(files(), ref, target, zone, pagePath);
+  commit(moved.files, moved.id);
+}
 function moveDialog() {
-  const o = object();
-  if (!o) return;
-  const list = el("div", null, "stack");
-  for (const dest of [{ id: "", tag: "body" }, ...ix.objects.values()]) {
+  const o = ix.layers.get(selected),
+    list = el("div", null, "stack"),
+    revision = history.revision;
+  for (const dest of ix.layers.values()) {
     if (
-      dest.id === selected ||
-      (dest.id &&
-        (!canContain(dest) ||
-          (dest.loc.startOffset >= o.loc.startOffset &&
-            dest.loc.endOffset <= o.loc.endOffset)))
+      dest.definition ||
+      (dest.loc.startOffset >= o.loc.startOffset &&
+        dest.loc.endOffset <= o.loc.endOffset)
     )
       continue;
+    const zones = dest.tag === "body" ? [] : ["before", "after"];
+    if (canContain(dest)) zones.push("inside");
+    if (!zones.length) continue;
     list.append(
-      btn(
-        dest.id || "Artboard",
-        safe(() => {
-          commit(shiftLayer(files(), selected, dest.id, "inside", pagePath));
-          $("modal").close();
-        }),
-        "outline",
+      el("strong", layerName(dest)),
+      row(
+        ...zones.map((zone) =>
+          btn(
+            zone[0].toUpperCase() + zone.slice(1),
+            safe(() => {
+              history.checkRevision(revision);
+              moveLayer(o.ref, dest.ref, zone);
+              $("modal").close();
+            }),
+            "outline",
+          ),
+        ),
       ),
     );
   }
-  modal("Move " + o.id, list);
+  modal(
+    "Reorder or reparent · " + layerName(o),
+    el(
+      "p",
+      "Moves HTML without changing CSS. Use Layout order or Stacking order to change presentation only.",
+      "hint",
+    ),
+    list,
+  );
 }
 function selectionBoxes() {
   const doc = $("canvas").contentDocument;
@@ -1843,93 +1982,127 @@ function renameDialog() {
       safe(() => {
         history.checkRevision(base);
         const plan = planRename(files(), path, original, name);
-        const list = el("div", null, "stack");
-        for (const change of plan.changes) {
-          const source = files()[change.file];
-          const line = source.slice(0, change.start).split("\n").length;
-          list.append(
-            el(
-              "p",
-              change.file +
-                " · line " +
-                line +
-                " · " +
-                source.slice(change.start, change.end) +
-                " → " +
-                change.text,
-              "hint",
-            ),
-          );
-        }
-        modal(
-          "Review ID rename",
-          list,
-          el(
-            "p",
-            "Review custom scripts, embedded styles, external links and dynamic selectors separately. The listed source ranges will change together.",
-            "hint",
-          ),
-          btn(
-            "Apply rename",
-            safe(() => {
-              if (pagePath !== path)
-                throw Error("The active page changed. Review again.");
-              commit(plan.files, name, base);
-              multiple = new Set([name]);
-              $("modal").close();
-              renderLeft();
-            }),
-            "primary",
-          ),
-        );
+        reviewRename(plan, path, name, base);
+      }),
+      "primary",
+    ),
+  );
+}
+function reviewRename(plan, path, name, base) {
+  const list = el("div", null, "stack");
+  for (const change of plan.changes) {
+    const source = files()[change.file];
+    const line = source.slice(0, change.start).split("\n").length;
+    list.append(
+      el(
+        "p",
+        change.file +
+          " · line " +
+          line +
+          " · " +
+          source.slice(change.start, change.end) +
+          " → " +
+          change.text,
+        "hint",
+      ),
+    );
+  }
+  modal(
+    "Review ID rename",
+    list,
+    ...[...new Set(plan.warnings)].map((w) => el("p", w, "warn")),
+    el(
+      "p",
+      "Review external links and dynamic references separately. The listed source ranges will change together.",
+      "hint",
+    ),
+    btn(
+      "Apply rename",
+      safe(() => {
+        if (pagePath !== path)
+          throw Error("The active page changed. Review again.");
+        commit(plan.files, name, base);
+        multiple = new Set([name]);
+        $("modal").close();
+        renderLeft();
       }),
       "primary",
     ),
   );
 }
 function confirmDelete() {
-  const id = selected;
-  if (!id) return;
-  if (ix.issues.length)
-    return notify("Resolve the source conflict before deleting.");
-  const refs = deletionImpact(ix, id);
-  if (refs.length) {
-    modal(
-      "Object is referenced",
-      el(
-        "p",
-        "Disconnect these references before deleting the selected subtree.",
-        "hint",
-      ),
-      ...refs.map((r) =>
+  safe(() => {
+    const ref = selected,
+      base = history.revision,
+      path = pagePath;
+    const plan = planDeletion(files(), path, ref);
+    const block = plan.records.some((r) => r.action === "block");
+    const list = el("div", null, "stack dependency-list");
+    list.hidden = true;
+    for (const { action, file, start, label } of plan.records) {
+      list.append(
         btn(
-          r.kind + " · " + r.file,
+          (action === "clean"
+            ? "Remove"
+            : action === "block"
+              ? "Blocked"
+              : "Keep & review") +
+            " · " +
+            label +
+            " · " +
+            file +
+            " line " +
+            files()[file].slice(0, start).split("\n").length,
           () => {
             $("modal").close();
-            setFile(r.file, r.at);
+            showSource(file, start);
           },
-          "outline",
+          "list-item",
         ),
-      ),
+      );
+    }
+    const review = btn(
+      "Review Dependencies",
+      () => {
+        list.hidden = !list.hidden;
+        review.setAttribute("aria-expanded", String(!list.hidden));
+      },
+      "outline",
     );
-    return;
-  }
-  modal(
-    "Delete " + id + "?",
-    el(
-      "p",
-      "Delete this subtree from the active page? Review custom code and links that may depend on it.",
-      "hint",
-    ),
-    btn(
-      "Delete object",
-      safe(() => {
-        commit(deleteObject(files(), id, pagePath), "");
+    review.setAttribute("aria-expanded", "false");
+    if (!plan.records.length)
+      list.append(el("p", "No supported references found.", "hint"));
+    function remove(cleanup) {
+      return safe(() => {
+        if (path !== pagePath) throw Error("Review the current page.");
+        history.checkRevision(base);
+        commit(plan.apply(cleanup), "", base);
         $("modal").close();
-      }),
-      "primary",
-    ),
-  );
+      });
+    }
+    const summary = plan.records.filter((r) => r.action === "clean").length;
+    const cleanup = btn("Delete & Safe Cleanup", remove(true), "primary");
+    const only = btn("Delete Element Only", remove(false), "outline");
+    cleanup.disabled = only.disabled = block;
+    modal(
+      "Delete " + layerName(ix.layers.get(ref)) + "?",
+      el(
+        "p",
+        block
+          ? "Detach component instances first."
+          : "Delete the entire subtree. Safe cleanup removes " +
+              summary +
+              " related rules, references, listeners or workflows. " +
+              (plan.records.length - summary) +
+              " items need review. Element only leaves all outside references unchanged.",
+        block ? "warn" : "hint",
+      ),
+      review,
+      list,
+      row(cleanup, only),
+    );
+    if (block) review.click();
+  })();
 }
 let boardHeight = 640;
 function setViewport(v) {
@@ -2039,6 +2212,7 @@ function scheduleHandles() {
       selected,
       ids: multiple,
       resolveNode: liveLayer,
+      touch: (grip, node, id) => wireTouchGrip(grip, node, id, base, reset),
       cancel: reset,
       save: safe((id, props) => {
         try {
@@ -2051,10 +2225,59 @@ function scheduleHandles() {
     });
   });
 }
+// A separate drag handle keeps one-finger scrolling available on the page.
+function wireTouchGrip(grip, node, id, base, reset) {
+  const doc = node.ownerDocument,
+    box = boxOf(node),
+    page = pagePath,
+    owner = history;
+  const free = ["absolute", "fixed"].includes(box.position);
+  grip.setAttribute("aria-label", free ? "Move freely" : "Drag to reorder");
+  grip.onpointerdown = (e) => {
+    if (!e.isPrimary) return;
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    const preview = el("div", null, "touch-preview");
+    overlay.append(preview);
+    const bounds = overlay.getBoundingClientRect();
+    let drop, props;
+    grip.onpointermove = (m) => {
+      const dx = (m.clientX - e.clientX) / scale,
+        dy = (m.clientY - e.clientY) / scale;
+      if (Math.abs(dx) + Math.abs(dy) < 4) return;
+      if (free) {
+        props = { left: px(quant(box.x + dx)), top: px(quant(box.y + dy)) };
+        Object.assign(node.style, props);
+      } else {
+        drop = dropAt(
+          ix,
+          id,
+          doc,
+          (m.clientX - bounds.left) / scale,
+          (m.clientY - bounds.top) / scale,
+          (el) => canvasHit($("canvas"), el)?.ref,
+        );
+        dropIndicator(preview, drop, scale);
+      }
+    };
+    grip.onpointercancel = reset;
+    grip.onpointerup = safe(() => {
+      try {
+        if (page !== pagePath || owner !== history || id !== selected)
+          throw Error("The selection changed.");
+        history.checkRevision(base);
+        if (props) commit(applyGeometry(id, props), id, base);
+        else if (drop) moveLayer(id, drop.target, drop.zone);
+      } finally {
+        reset();
+      }
+    });
+  };
+}
 function wireCanvas() {
   const doc = $("canvas").contentDocument;
   if (!doc?.body) return;
-  doc.body.style.minHeight = boardHeight + "px";
+
   doc.documentElement.style.cursor =
     tool === "Select" ? "default" : tool === "Pan" ? "grab" : "crosshair";
   doc.documentElement.style.touchAction = tool === "Select" ? "pan-y" : "none";
@@ -2089,7 +2312,7 @@ function wireCanvas() {
       $("canvas"),
       doc.elementFromPoint(e.clientX, e.clientY),
     );
-    if (!hit || !unlockable(ix, hit.ref)) return;
+    if (!hit || hit.node === doc.body || !unlockable(ix, hit.ref)) return;
     const node = hit.node;
     const owner = history,
       base = history.revision,
@@ -2137,8 +2360,8 @@ function wireCanvas() {
       return;
     }
     if (tool === "Select") {
-      if (!id) {
-        pick("");
+      if (!id || hit === doc.body) {
+        pick(ix.layerRefs.get(ix.body) || "");
         return;
       }
       const style = doc.defaultView.getComputedStyle(hit);
@@ -2156,7 +2379,12 @@ function wireCanvas() {
       }
       drag = {
         moving,
-        kind: "move",
+        kind:
+          !moving &&
+          !e.altKey &&
+          !["absolute", "fixed"].includes(style.position)
+            ? "reorder"
+            : "move",
         id,
         startX: e.clientX,
         startY: e.clientY,
@@ -2166,9 +2394,7 @@ function wireCanvas() {
         h: boxOf(hit).h,
         guides: moveGuides(hit, doc, moving ? multiple : null),
         resize: e.altKey,
-        locked:
-          !unlockable(ix, id) ||
-          (e.pointerType === "touch" && !multiple.has(id)),
+        locked: !unlockable(ix, id) || e.pointerType === "touch",
         hit,
         extend: e.shiftKey,
       };
@@ -2206,16 +2432,28 @@ function wireCanvas() {
     } else if (!d.locked) {
       if (!d.preview && Math.abs(dx) + Math.abs(dy) < 4) return;
       d.preview = true;
+      if (d.kind === "reorder") {
+        d.drop = dropAt(
+          ix,
+          d.id,
+          doc,
+          e.clientX,
+          e.clientY,
+          (el) => canvasHit($("canvas"), el)?.ref,
+        );
+        dropIndicator(overlay, d.drop, scale);
+        return;
+      }
       invalidateCanvas($("canvas"));
       if (d.resize) {
         d.hit.style.width = Math.max(8, d.w + dx) + "px";
         d.hit.style.height = Math.max(8, d.h + dy) + "px";
       } else {
         const delta = moveDelta(d, dx, dy, snap && !e.ctrlKey, overlay, scale);
-        const translate = px(delta.x) + " " + px(delta.y);
-        if (d.moving)
-          for (const b of d.moving) b.node.style.translate = translate;
-        else d.hit.style.translate = translate;
+        for (const b of d.moving || [{ ...d, node: d.hit }]) {
+          b.node.style.left = px(b.x + delta.x);
+          b.node.style.top = px(b.y + delta.y);
+        }
       }
     }
   };
@@ -2251,7 +2489,10 @@ function wireCanvas() {
         commit(r.files, r.id);
       } else if (d.locked || Math.abs(dx) + Math.abs(dy) < 4)
         pick(d.id, d.extend);
-      else {
+      else if (d.kind === "reorder") {
+        if (d.drop) moveLayer(d.id, d.drop.target, d.drop.zone);
+        else pick(d.id);
+      } else {
         const delta = moveDelta(d, dx, dy, snap && !e.ctrlKey, overlay, scale);
         if (d.moving) {
           const changes = d.moving.map((b) => [
@@ -2267,11 +2508,7 @@ function wireCanvas() {
               height: Math.max(8, quant(d.h + dy)) + "px",
             }
           : { left: px(d.x + delta.x), top: px(d.y + delta.y) };
-        if (
-          !d.resize &&
-          doc.defaultView.getComputedStyle(d.hit).position === "static"
-        )
-          style.position = "relative";
+
         multiple = new Set([d.id]);
         commit(applyGeometry(d.id, style), d.id);
       }
@@ -2389,13 +2626,26 @@ function renderGraph() {
     ),
   );
 }
+function travel(back) {
+  const change = selectionTransitions.get(
+    back ? history.current : history.future.at(-1),
+  );
+  const restore =
+    change?.page === pagePath &&
+    selected === (back ? change.after : change.before);
+  if (back) history.undo();
+  else history.redo();
+  if (restore) {
+    selected = back ? change.before : change.after;
+    multiple = new Set(selected ? [selected] : []);
+  }
+  refresh(!restore);
+}
 function undo() {
-  history.undo();
-  refresh();
+  travel(true);
 }
 function redo() {
-  history.redo();
-  refresh();
+  travel(false);
 }
 function newDialog() {
   let name = "Untitled project",
@@ -2734,7 +2984,7 @@ function setup() {
   );
   window.addEventListener("keydown", (e) => {
     if (
-      $("modal").open ||
+      document.querySelector("dialog[open]") ||
       e.target.closest("input,textarea,select,[contenteditable]")
     )
       return;
@@ -2745,12 +2995,22 @@ function setup() {
     if (
       (e.ctrlKey || e.metaKey) &&
       e.key.toLowerCase() === "d" &&
-      ix.objects.has(selected)
+      ix.objects.has(selected) &&
+      object().tag !== "body"
     ) {
       e.preventDefault();
       runAction(() => duplicate(files(), selected, pagePath))();
     }
-    if (e.key === "Delete" && ix.objects.has(selected)) confirmDelete();
+    if (e.key === "F2" && !e.defaultPrevented && selected && tab === "Layers") {
+      e.preventDefault();
+      document.querySelector(".layer-tree")?.renameSelected();
+    }
+    if (
+      e.key === "Delete" &&
+      ix.layers.has(selected) &&
+      object().tag !== "body"
+    )
+      confirmDelete();
     if (e.key === "Escape") pickTool("Select");
     if (e.key === "Enter" && tool === "Pen") sketch.submit();
   });

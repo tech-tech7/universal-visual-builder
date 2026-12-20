@@ -1,3 +1,4 @@
+import { colorButton, colorField } from "./colors.js";
 import {
   selectorWeight,
   rankCandidates,
@@ -194,14 +195,15 @@ function cascade(node, prop, rules) {
 
 export function styleDialog(ctx, initial = {}) {
   const { files, ix, o, doc, save, reveal, reopen } = ctx;
-  const node = doc.getElementById(o.id);
+  const node = ctx.node || doc.getElementById(o.id);
   const rules = cssRules(doc),
     tokens = new Set();
   for (const { rule } of rules)
     for (const name of rule.style) if (name.startsWith("--")) tokens.add(name);
   const paths = Object.keys(files).filter((p) => /\.css$/i.test(p));
   const scopes = [
-    "#" + o.id,
+    ...(o.tag === "body" ? ["body"] : []),
+    ...(o.id ? ["#" + o.id] : []),
     ...classList(o)
       .filter(simpleName)
       .map((c) => "." + c),
@@ -342,15 +344,16 @@ export function styleDialog(ctx, initial = {}) {
       components();
     },
   );
-  const color = input(
-    "Color",
-    "#664bc4",
-    (v) => {
+  const color = colorButton({
+    label: "Pick CSS color",
+    prop: () => control(prop).value,
+    read: () => sourceValue(control(value), authored),
+    node,
+    write: (v) => {
       control(value).value = v;
       components();
     },
-    "color",
-  );
+  });
   const detail = el("div"),
     error = el("p", null, "inline-error"),
     guide = el("div", null, "hint");
@@ -426,8 +429,6 @@ export function styleDialog(ctx, initial = {}) {
       if (control(value).tagName === "INPUT")
         control(value).setAttribute("list", vars.id);
       components();
-      if (/^#[0-9a-f]{6}$/i.test(control(value).value))
-        control(color).value = control(value).value;
       detail.prepend(
         el(
           "p",
@@ -452,7 +453,12 @@ export function styleDialog(ctx, initial = {}) {
     if (control(width).validity.badInput || opts.maxWidth === 0)
       throw Error("Enter a breakpoint or leave the field empty.");
     save(
-      editStyle(files, o.id, { ...opts, value: remove ? null : v }, ix.page),
+      editStyle(
+        files,
+        o.id || o.ref,
+        { ...opts, value: remove ? null : v },
+        ix.page,
+      ),
     );
     reopen(opts);
   }
@@ -464,9 +470,9 @@ export function styleDialog(ctx, initial = {}) {
         "Update classes",
         attempt(error, () => {
           const text = control(classes).value.trim();
-          save(setClasses(files, o.id, text, ix.page));
+          save(setClasses(files, o.id || o.ref, text, ix.page));
           const name = text.split(/\s+/).filter(simpleName).at(-1);
-          reopen({ ...settings(), scope: name ? "." + name : "#" + o.id });
+          reopen({ ...settings(), scope: name ? "." + name : scopes[0] });
         }),
         "outline",
       ),
@@ -500,11 +506,11 @@ export function styleDialog(ctx, initial = {}) {
       "hint",
     ),
   );
-  modal("Style editor · " + o.id, panel);
+  modal("Style editor · " + (o.id || o.tag), panel);
   read();
 }
 
-export function variantControls({ files, ix, o, save }) {
+export function variantControls({ files, ix, o, save, node }) {
   const name = field("Variant name", o.attrs["data-variant"]);
   const options = new Set(
     [...ix.objects.values()]
@@ -547,7 +553,16 @@ export function variantControls({ files, ix, o, save }) {
       }),
       "outline",
     ),
-    row(prop, value),
+    row(
+      prop,
+      colorField(
+        value,
+        () => control(prop).value,
+        node,
+        (v) => (control(value).value = v),
+        "Pick variant color",
+      ),
+    ),
     btn(
       "Save shared variant",
       attempt(error, () => {
@@ -711,7 +726,13 @@ export function animationPanel(ctx, previous, remember) {
     marks,
     row(at, duration),
     prop,
-    value,
+    colorField(
+      value,
+      () => control(prop).value,
+      doc.getElementById(o.id),
+      (v) => (control(value).value = v),
+      "Pick animation color",
+    ),
     row(easing, repeat),
     row(
       btn(

@@ -1,0 +1,1 @@
+export{ZipReader,F as getEntryDataDescriptorLength}from"./zip.js-C_X0Ficw.js";

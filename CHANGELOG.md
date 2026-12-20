@@ -1,5 +1,15 @@
 # Changelog
 
+## Source properties, safe deletion and structural editing
+
+- Added grouped CSS declarations with independent switches, per-occurrence editing, source navigation and persistent disabled values in stylesheets, style tags and inline styles.
+- Added dependency review and two deletion modes. Eligible cleanup and subtree removal share one undo record. Shared rules, uncertain scripts and component consumers have explicit safeguards.
+- Added a shared color picker for individual literals in compound CSS, HTML and SVG values, with live preview, alpha, HEX, RGB and HSL controls.
+- Made body and supported SVG shapes selectable. Added attribute editing, switches and deletion. Separated body projection from artboard sizing.
+- Added desktop and touch HTML reordering, destination indicators, reparenting without CSS rewrites, flex/grid order and stacking order.
+- Added inline ID editing in Layers, conflict suggestions and broader reviewed HTML, CSS, JavaScript and SVG reference updates.
+- Added automated source, ZIP, persistence, desktop and touch regressions and a live release check for Pages.
+
 ## Select nested HTML without IDs
 
 - Select and edit supported elements from pasted HTML on the canvas, in Layers or from Code. Use the selection path to reach enclosing cards and containers. No IDs are added on selection.

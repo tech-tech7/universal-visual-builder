@@ -6,13 +6,8 @@ import { applyRanges } from "./module-source.js";
 import { px } from "./geometry.js";
 import { el, btn } from "./ui.js";
 
-export function unlockable(ix, id) {
-  if (ix.issues.length) return false;
-  for (let o = ix.layers.get(id); o; o = ix.layers.get(o.parent)) {
-    if (o.attrs["data-locked"] === "true") return false;
-  }
-  return true;
-}
+import { relocate, canContain, unlockable } from "./ordering.js";
+export { canContain, unlockable };
 export function visibility(files, id, page = HTML) {
   const o = editable(files, page).layers.get(id),
     loc = o.loc.attrs?.hidden;
@@ -22,68 +17,8 @@ export function visibility(files, id, page = HTML) {
     source[loc.startOffset - 1] === " " ? loc.startOffset - 1 : loc.startOffset;
   return { ...files, [page]: patch(source, start, loc.endOffset, "") };
 }
-const containers = new Set([
-  "div",
-  "section",
-  "article",
-  "main",
-  "header",
-  "footer",
-  "nav",
-  "aside",
-  "form",
-  "li",
-  "figure",
-]);
-export function canContain(o) {
-  return o?.loc.endTag && containers.has(o.tag) && !o.attrs["data-instance"];
-}
 export function shiftLayer(files, id, target, zone, page = HTML) {
-  const ix = editable(files, page),
-    o = ix.objects.get(id),
-    dest = ix.objects.get(target);
-  if (!o || id === target || (!dest && target))
-    throw Error("Choose a different destination.");
-  if (!unlockable(ix, id) || !unlockable(ix, target))
-    throw Error("Unlock this layer first.");
-  const parent = zone === "inside" ? dest : ix.objects.get(dest.parent);
-  if (parent && !canContain(parent)) throw Error("Drop into a container.");
-  if (
-    o.definition ||
-    o.tag === "template" ||
-    dest?.definition ||
-    parent?.definition
-  )
-    throw Error("Edit template structure in source.");
-  const at =
-    zone === "inside"
-      ? (parent?.loc || ix.body.sourceCodeLocation).endTag.startOffset
-      : zone === "before"
-        ? dest.loc.startOffset
-        : dest.loc.endOffset;
-  const { startOffset: start, endOffset: end } = o.loc;
-  if (at > start && at < end) throw Error("A layer cannot contain its parent.");
-  const source = files[page],
-    fragment = source.slice(start, end);
-  const html = applyRanges(source, [
-    { start, end, text: "" },
-    { start: at, end: at, text: "\n" + fragment + "\n" },
-  ]);
-  const next = { ...files, [page]: html };
-  const parentId = parent?.id ?? null;
-  if (editable(next, page).objects.get(id)?.parent !== parentId)
-    throw Error("This parent does not accept the selected HTML element.");
-  if (parentId === o.parent) return next;
-  return setManyStyles(
-    next,
-    [
-      [
-        id,
-        { position: parent ? "relative" : "absolute", left: "0px", top: "0px" },
-      ],
-    ],
-    page,
-  );
+  return relocate(files, id, target, zone, page).files;
 }
 export function groupLayers(files, boxes, layout, page = HTML) {
   const ix = editable(files, page),
@@ -199,7 +134,7 @@ export function layerPanel(ix, selected, state, actions) {
   panel.append(search, list);
   function dropZone(node, id, inside) {
     function zone(event) {
-      if (!id) return "inside";
+      if (!id || ix.layers.get(id)?.tag === "body") return "inside";
       const rect = node.getBoundingClientRect(),
         fraction = (event.clientY - rect.top) / rect.height;
       return inside && fraction > 0.27 && fraction < 0.73
@@ -217,7 +152,7 @@ export function layerPanel(ix, selected, state, actions) {
       e.preventDefault();
       delete node.dataset.drop;
       const item = e.dataTransfer.getData("text/x-forma-layer");
-      if (item) actions.drop(item, id, zone(e));
+      if (item) actions.drop(JSON.parse(item), id, zone(e));
     };
   }
   function render() {
@@ -249,7 +184,7 @@ export function layerPanel(ix, selected, state, actions) {
           visible.add(n.ref);
       }
     }
-    const root = el("div", "Artboard", "layer-root");
+    const root = btn("Artboard", () => actions.pick("", false), "layer-root");
     dropZone(root, "", true);
     list.append(root);
     const hidden = new Set(),
@@ -269,11 +204,14 @@ export function layerPanel(ix, selected, state, actions) {
       );
       rows.set(o.ref, item);
       item.style.paddingLeft = Math.min(level, 5) * 10 + "px";
-      const name = layerName(o);
-      item.draggable = !!o.id && unlockable(ix, o.ref);
+      const name = layerName(o),
+        body = o.tag === "body";
+      if (body)
+        item.className = "body-layer" + (selected.has(o.ref) ? " chosen" : "");
+      item.draggable = !body && unlockable(ix, o.ref);
       item.ondragstart = (e) =>
-        e.dataTransfer.setData("text/x-forma-layer", o.ref);
-      if (o.id) dropZone(item, o.ref, canContain(o));
+        e.dataTransfer.setData("text/x-forma-layer", JSON.stringify(o.ref));
+      dropZone(item, o.ref, canContain(o));
       const closed = state.closed.has(o.ref);
       const fold = btn(closed ? "›" : "⌄", () => {
         if (closed) state.closed.delete(o.ref);
@@ -289,7 +227,7 @@ export function layerPanel(ix, selected, state, actions) {
       const label = btn(
         name,
         (e) => actions.pick(o.ref, e.shiftKey),
-        "layer-name",
+        body ? "body-name" : "layer-name",
       );
       label.title = o.id ? o.tag + " · " + o.id : name;
       const locked = o.attrs["data-locked"] === "true",
@@ -309,11 +247,101 @@ export function layerPanel(ix, selected, state, actions) {
       lock.title = (locked ? "Unlock " : "Lock ") + name;
       eye.title = (off ? "Show " : "Hide ") + name;
       for (const b of [eye, lock]) b.setAttribute("aria-label", b.title);
-      item.append(fold, label, eye, lock);
+      item.append(fold, label);
+      if (!body) item.append(eye, lock);
+      function rename() {
+        if (item.querySelector("input")) return;
+        const box = el("div", null, "layer-edit"),
+          field = el("input"),
+          msg = el("small");
+        field.value = o.id || uniqueId(ix, o.tag);
+        field.setAttribute("aria-label", "Layer HTML ID");
+        msg.setAttribute("role", "status");
+        function validate() {
+          const value = field.value;
+          const issue = actions.check(o, value);
+          field.setAttribute("aria-invalid", String(!!issue));
+          msg.replaceChildren(issue?.message || "");
+          if (issue?.suggestion)
+            msg.append(
+              btn(
+                "Use " + issue.suggestion,
+                () => {
+                  field.value = issue.suggestion;
+                  validate();
+                  field.focus();
+                },
+                "outline",
+              ),
+            );
+          return !issue;
+        }
+        function submit() {
+          if (!validate()) return;
+          try {
+            actions.rename(o, field.value);
+            render();
+          } catch (e) {
+            msg.textContent = e.message;
+          }
+        }
+        box.append(
+          field,
+          msg,
+          btn(o.id ? "Review" : "Add ID", submit, "outline"),
+          btn("Cancel", render),
+        );
+        field.oninput = validate;
+        field.onkeydown = (e) => {
+          e.stopPropagation();
+          if (e.key === "Escape") render();
+          if (e.key === "Enter") {
+            e.preventDefault();
+            submit();
+          }
+        };
+        item.draggable = false;
+        item.replaceChildren(box);
+        item.classList.add("editing");
+        field.focus();
+        field.select();
+      }
+      if (!o.definition) {
+        label.ondblclick = rename;
+        label.onkeydown = (e) => {
+          if (e.key === "F2") {
+            e.preventDefault();
+            rename();
+          }
+        };
+        label.oncontextmenu = (e) => {
+          e.preventDefault();
+          const menu = el("div", null, "layer-menu");
+          const action = btn(o.id ? "Rename ID" : "Add ID", () => {
+            action.onblur = null;
+            menu.remove();
+            rename();
+          });
+          menu.append(action);
+          item.append(menu);
+          action.focus();
+          action.onblur = () => menu.remove();
+          action.onkeydown = (e) => {
+            if (e.key === "Escape") label.focus();
+          };
+        };
+        if (matchMedia("(pointer: coarse)").matches) {
+          const edit = btn("", rename, "", "pen");
+          edit.setAttribute("aria-label", "Edit ID of " + name);
+          item.append(edit);
+        }
+        item.startRename = rename;
+      }
       list.append(item);
     }
     if (q && !visible.size) list.append(el("p", "No matching layers.", "hint"));
   }
+  panel.renameSelected = () => rows.get([...selected].at(-1))?.startRename?.();
   search.oninput = render;
   render();
   return panel;

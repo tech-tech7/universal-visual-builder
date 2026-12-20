@@ -24,7 +24,8 @@ test("nested layers distinguish repeated class-only siblings without leaking ref
   const ix = history.inspect(HTML);
   const layers = [...ix.layers.values()];
   assert.deepEqual([...ix.objects.keys()], ["methods"]);
-  assert.equal(layers.length, 9);
+  assert.equal(layers.length, 10);
+  assert.equal(layers[0].tag, "body");
   const [first, second] = layers.filter((o) => o.tag === "h3");
   assert.notEqual(first.ref, second.ref);
   const article = ix.layers.get(second.parent);

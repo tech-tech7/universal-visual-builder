@@ -9,6 +9,7 @@ import {
 } from "./source.js";
 
 export function layerName(o) {
+  if (o.tag === "body") return o.id ? "body#" + o.id : "body";
   if (o.id) return o.id;
   const classes = o.attrs.class?.trim().split(/\s+/).filter(Boolean) || [];
   const heading = o.node.childNodes.find((n) =>

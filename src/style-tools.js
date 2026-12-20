@@ -33,7 +33,7 @@ export function editStyle(files, id, options, page = HTML) {
   if (!Object.hasOwn(files, path) || !path.toLowerCase().endsWith(".css"))
     throw Error("Choose an existing stylesheet.");
   const ix = editable(files, page),
-    o = ix.objects.get(id);
+    o = ix.layers.get(id);
   if (!o || !pseudoStates.includes(state))
     throw Error("Choose an object and a supported state.");
   if (scope === "#" + id && simpleName(id)) requireSinglePage(ix, id, path);
@@ -42,7 +42,10 @@ export function editStyle(files, id, options, page = HTML) {
       throw Error(
         "Use a custom property such as --brand in the default state.",
       );
-  } else if (!classList(o).some((c) => simpleName(c) && scope === "." + c))
+  } else if (
+    !(scope === "body" && o.tag === "body") &&
+    !classList(o).some((c) => simpleName(c) && scope === "." + c)
+  )
     throw Error("Choose a class on the object.");
   const sheet =
     path === CSS ? ix.sheet : postcss.parse(files[path], { from: undefined });

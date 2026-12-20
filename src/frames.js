@@ -3,7 +3,7 @@ import { assetMime } from "./files.js";
 import { HTML, CSS } from "./source.js";
 import { resources, isExternal, textURL } from "./resources.js";
 const attrs = new Set(
-  "open colspan rowspan scope span start reversed selected multiple readonly slot id class style title alt type placeholder value checked disabled required min max pattern name role hidden width height viewBox preserveAspectRatio d points fill stroke stroke-width x y x1 x2 y1 y2 cx cy r rx ry controls".split(
+  "lang dir bgcolor text link vlink alink color align open colspan rowspan scope span start reversed selected multiple readonly slot id class style title alt type placeholder value checked disabled required min max pattern name role hidden width height viewBox preserveAspectRatio d points fill fill-opacity stroke stroke-opacity stroke-width stop-color stop-opacity offset flood-color lighting-color opacity transform x y x1 x2 y1 y2 cx cy r rx ry controls".split(
     " ",
   ),
 );
@@ -222,15 +222,7 @@ function projectCanvas(frame, ix, files, page, reuseBody, shadows, links) {
       shadow.prepend(...styles.map((s) => s.cloneNode(true)));
     }
   }
-  function project(n, into, stack = []) {
-    if (n.nodeName === "#text") {
-      into.append(doc.createTextNode(n.value));
-      return;
-    }
-    if (!tags.has(n.tagName) || n.tagName === "template") return;
-    const el = n.namespaceURI?.endsWith("svg")
-      ? doc.createElementNS(n.namespaceURI, n.tagName)
-      : doc.createElement(n.tagName);
+  function projectAttributes(n, el, stack) {
     for (const a of n.attrs || []) {
       if (
         attrs.has(a.name) ||
@@ -255,6 +247,27 @@ function projectCanvas(frame, ix, files, page, reuseBody, shadows, links) {
       links.refs.set(el, ref);
       links.nodes.set(ref, el);
     }
+  }
+  if (!reuseBody) {
+    for (const attr of [...doc.body.attributes])
+      doc.body.removeAttribute(attr.name);
+    if (ix.body) projectAttributes(ix.body, doc.body, []);
+  }
+  function project(n, into, stack = []) {
+    if (n.nodeName === "#text") {
+      into.append(doc.createTextNode(n.value));
+      return;
+    }
+    if (
+      n.tagName === "body" ||
+      !tags.has(n.tagName) ||
+      n.tagName === "template"
+    )
+      return;
+    const el = n.namespaceURI?.endsWith("svg")
+      ? doc.createElementNS(n.namespaceURI, n.tagName)
+      : doc.createElement(n.tagName);
+    projectAttributes(n, el, stack);
     into.append(el);
     for (const c of n.childNodes || []) project(c, el, stack);
     const name = el.dataset.instance,
