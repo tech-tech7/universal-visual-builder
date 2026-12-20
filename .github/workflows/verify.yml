@@ -23,3 +23,6 @@ jobs:
         run: |
           export CHROMIUM_PATH="$(node --input-type=module -e "import {chromium} from 'playwright-core'; console.log(chromium.executablePath())")"
           npm run test:browser
+      - name: Verify the live GitHub Pages release against docs
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'tech-tech7/universal-visual-builder'
+        run: node tests/live-pages.mjs
